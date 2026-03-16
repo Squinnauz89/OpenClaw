@@ -97,6 +97,11 @@ export function buildWhatsAppInboundContext(params: {
   sender: SenderContext;
   replyThreading?: ReplyThreadingContext;
   visibleReplyTo?: VisibleReplyTarget;
+  // shoar local: mention enrichment so the model knows exactly who was @mentioned in groups
+  mentionedJids?: string[];
+  selfJid?: string;
+  selfE164?: string;
+  mentionedContacts?: string;
 }) {
   const inboundHistory =
     params.msg.chatType === "group"
@@ -140,6 +145,11 @@ export function buildWhatsAppInboundContext(params: {
     ReplyThreading: params.replyThreading,
     WasMentioned: params.msg.wasMentioned,
     GroupSystemPrompt: params.groupSystemPrompt,
+    // shoar local: mention enrichment passthrough
+    MentionedJids: params.mentionedJids,
+    SelfJid: params.selfJid,
+    SelfE164: params.selfE164,
+    MentionedContacts: params.mentionedContacts,
     ...(params.msg.location ? toLocationContext(params.msg.location) : {}),
     Provider: "whatsapp",
     Surface: "whatsapp",
