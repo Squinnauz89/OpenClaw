@@ -1,8 +1,5 @@
 import { resolveAckReaction } from "openclaw/plugin-sdk/agent-runtime";
-import {
-  shouldAckReaction as shouldAckReactionGate,
-  type AckReactionScope,
-} from "openclaw/plugin-sdk/channel-feedback";
+import { shouldAckReaction as shouldAckReactionGate } from "openclaw/plugin-sdk/channel-feedback";
 import {
   buildMentionRegexes,
   formatInboundEnvelope,
@@ -20,7 +17,6 @@ import {
   type RuntimeConversationBindingRouteResult,
 } from "openclaw/plugin-sdk/conversation-runtime";
 import { formatErrorMessage } from "openclaw/plugin-sdk/error-runtime";
-import { enqueueSystemEvent } from "openclaw/plugin-sdk/infra-runtime";
 import {
   buildPendingHistoryContextFromMap,
   recordPendingHistoryEntryIfEnabled,
@@ -30,6 +26,7 @@ import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import { resolveThreadSessionKeys } from "openclaw/plugin-sdk/routing";
 import { logVerbose, shouldLogVerbose } from "openclaw/plugin-sdk/runtime-env";
 import { resolvePinnedMainDmOwnerFromAllowlist } from "openclaw/plugin-sdk/security-runtime";
+import { enqueueSystemEvent } from "openclaw/plugin-sdk/system-events";
 import {
   normalizeLowercaseStringOrEmpty,
   normalizeOptionalString,
@@ -54,7 +51,7 @@ import {
   resolveStorePath,
 } from "../config.runtime.js";
 import { normalizeSlackChannelType, type SlackMonitorContext } from "../context.js";
-import { recordInboundSession, resolveConversationLabel } from "../conversation.runtime.js";
+import { recordInboundSession, resolveConversationLabel } from "../conversation-session.runtime.js";
 import { authorizeSlackDirectMessage } from "../dm-auth.js";
 import { resolveSlackThreadStarter } from "../media.js";
 import { finalizeInboundContext } from "../reply.runtime.js";
@@ -65,6 +62,27 @@ import { resolveSlackThreadContextData } from "./prepare-thread-context.js";
 import type { PreparedSlackMessage } from "./types.js";
 
 const mentionRegexCache = new WeakMap<SlackMonitorContext, Map<string, RegExp[]>>();
+
+const resolveAckReactionScope = (
+  value: unknown,
+): "all" | "direct" | "group-all" | "group-mentions" | "off" | "none" | undefined => {
+  switch (normalizeOptionalString(value)) {
+    case "all":
+      return "all";
+    case "direct":
+      return "direct";
+    case "group-all":
+      return "group-all";
+    case "group-mentions":
+      return "group-mentions";
+    case "off":
+      return "off";
+    case "none":
+      return "none";
+    default:
+      return undefined;
+  }
+};
 
 function resolveCachedMentionRegexes(
   ctx: SlackMonitorContext,
@@ -618,12 +636,13 @@ export async function prepareSlackMessage(params: {
     accountId: account.accountId,
   });
   const ackReactionValue = ackReaction ?? "";
+  const ackReactionScope = resolveAckReactionScope(ctx.ackReactionScope);
 
   const shouldAckReaction = () =>
     Boolean(
       ackReaction &&
       shouldAckReactionGate({
-        scope: ctx.ackReactionScope as AckReactionScope | undefined,
+        scope: ackReactionScope,
         isDirect: isDirectMessage,
         isGroup: isRoomish,
         isMentionableGroup: isRoom,
