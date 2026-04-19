@@ -138,13 +138,14 @@ export async function deliverWebReply(params: {
       }
       if (media.kind === "image") {
         const quote = getQuote();
+        const safeMime = sanitizeMediaMime(media.contentType);
         await sendWithRetry(
           () =>
             msg.sendMedia(
               {
                 image: media.buffer,
                 caption,
-                mimetype: media.contentType,
+                mimetype: safeMime?.startsWith("image/") ? safeMime : "image/jpeg",
               },
               quote,
             ),
@@ -177,13 +178,14 @@ export async function deliverWebReply(params: {
         );
       } else if (media.kind === "video") {
         const quote = getQuote();
+        const safeMime = sanitizeMediaMime(media.contentType);
         await sendWithRetry(
           () =>
             msg.sendMedia(
               {
                 video: media.buffer,
                 caption,
-                mimetype: media.contentType,
+                mimetype: safeMime?.startsWith("video/") ? safeMime : "video/mp4",
               },
               quote,
             ),
@@ -191,7 +193,7 @@ export async function deliverWebReply(params: {
         );
       } else {
         const fileName = media.fileName ?? mediaUrl.split("/").pop() ?? "file";
-        const mimetype = media.contentType ?? "application/octet-stream";
+        const mimetype = sanitizeMediaMime(media.contentType) ?? "application/octet-stream";
         const quote = getQuote();
         await sendWithRetry(
           () =>
