@@ -8,6 +8,7 @@ import {
 } from "openclaw/plugin-sdk/reply-payload";
 import { logVerbose, shouldLogVerbose } from "openclaw/plugin-sdk/runtime-env";
 import { loadWebMedia } from "../media.js";
+import { looksLikePdfArchiveCandidate, maybeShoarchiveOutboundPdf } from "../pdf-shoarchive.js";
 import { buildQuotedMessageOptions, lookupInboundMessageMeta } from "../quoted-message.js";
 import { newConnectionId } from "../reconnect.js";
 import { formatError } from "../session.js";
@@ -195,6 +196,21 @@ export async function deliverWebReply(params: {
             ),
           "media:document",
         );
+        if (
+          looksLikePdfArchiveCandidate({
+            mediaUrl,
+            contentType: mimetype,
+            fileName,
+          })
+        ) {
+          await maybeShoarchiveOutboundPdf({
+            mediaUrl,
+            contentType: mimetype,
+            fileName,
+            recipient: msg.from,
+            via: "WhatsApp",
+          });
+        }
       }
       whatsappOutboundLog.info(
         `Sent media reply to ${msg.from} (${(media.buffer.length / (1024 * 1024)).toFixed(2)}MB)`,
