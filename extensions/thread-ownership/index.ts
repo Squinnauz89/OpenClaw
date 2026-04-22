@@ -22,7 +22,7 @@ const mentionedThreads = new Map<string, number>();
 const MENTION_TTL_MS = 5 * 60 * 1000;
 
 function isThreadOwnershipConfig(value: unknown): value is ThreadOwnershipConfig {
-  return value !== null && typeof value === "object";
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function resolveThreadToken(value: unknown): string {
@@ -88,11 +88,12 @@ export default definePluginEntry({
         ? (api.runtime.config.loadConfig() ?? api.config)
         : api.config;
       const livePluginCfg = resolvePluginConfigObject(currentConfig, "thread-ownership");
-      const pluginCfg = isThreadOwnershipConfig(livePluginCfg)
-        ? livePluginCfg
-        : !runtimeConfigAvailable && isThreadOwnershipConfig(api.pluginConfig)
-          ? api.pluginConfig
-          : {};
+      const pluginCfg: ThreadOwnershipConfig =
+        isThreadOwnershipConfig(livePluginCfg)
+          ? livePluginCfg
+          : !runtimeConfigAvailable && isThreadOwnershipConfig(api.pluginConfig)
+            ? api.pluginConfig
+            : {};
       return {
         currentConfig,
         forwarderUrl: (
