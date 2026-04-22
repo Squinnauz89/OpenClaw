@@ -62,4 +62,68 @@ describe("qa suite gateway helpers", () => {
       ),
     ).toBe(false);
   });
+
+  it("matches gateway replacement semantics for primitive arrays", () => {
+    expect(
+      isConfigPatchNoopForSnapshot(
+        {
+          plugins: {
+            allow: ["qa-channel", "openai"],
+          },
+        },
+        JSON.stringify({
+          plugins: {
+            allow: ["qa-channel", "openai"],
+          },
+        }),
+      ),
+    ).toBe(true);
+
+    expect(
+      isConfigPatchNoopForSnapshot(
+        {
+          plugins: {
+            allow: ["qa-channel", "openai"],
+          },
+        },
+        JSON.stringify({
+          plugins: {
+            allow: ["qa-channel"],
+          },
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps id-keyed object array merge semantics for agent config arrays", () => {
+    expect(
+      isConfigPatchNoopForSnapshot(
+        {
+          agents: {
+            list: [
+              {
+                id: "qa",
+                model: {
+                  primary: "openai/gpt-5.4",
+                  fallback: ["openai/gpt-5.4-alt"],
+                },
+              },
+            ],
+          },
+        },
+        JSON.stringify({
+          agents: {
+            list: [
+              {
+                id: "qa",
+                model: {
+                  primary: "openai/gpt-5.4",
+                },
+              },
+            ],
+          },
+        }),
+      ),
+    ).toBe(true);
+  });
 });

@@ -116,30 +116,38 @@ function isObjectWithStringId(value: unknown): value is { id: string } & Record<
   return isPlainObject(value) && typeof value.id === "string";
 }
 
-function applyQaMergePatch(target: unknown, patch: unknown): unknown {
-  if (Array.isArray(target) && Array.isArray(patch)) {
-    const merged = target.map((entry) => structuredClone(entry));
-    const indexById = new Map<string, number>();
-    for (const [index, entry] of merged.entries()) {
-      if (isObjectWithStringId(entry)) {
-        indexById.set(entry.id, index);
-      }
-    }
-    for (const patchEntry of patch) {
-      if (!isObjectWithStringId(patchEntry)) {
-        merged.push(structuredClone(patchEntry));
-        continue;
-      }
-      const existingIndex = indexById.get(patchEntry.id);
-      if (existingIndex === undefined) {
-        merged.push(structuredClone(patchEntry));
-        indexById.set(patchEntry.id, merged.length - 1);
-        continue;
-      }
-      merged[existingIndex] = applyQaMergePatch(merged[existingIndex], patchEntry);
-    }
-    return merged;
+function mergeQaObjectArraysById(target: unknown[], patch: unknown[]): unknown[] | undefined {
+  if (!target.every(isObjectWithStringId)) {
+    return undefined;
   }
+
+  const merged: unknown[] = target.map((entry) => structuredClone(entry));
+  const indexById = new Map<string, number>();
+  for (const [index, entry] of merged.entries()) {
+    if (!isObjectWithStringId(entry)) {
+      return undefined;
+    }
+    indexById.set(entry.id, index);
+  }
+
+  for (const patchEntry of patch) {
+    if (!isObjectWithStringId(patchEntry)) {
+      merged.push(structuredClone(patchEntry));
+      continue;
+    }
+    const existingIndex = indexById.get(patchEntry.id);
+    if (existingIndex === undefined) {
+      merged.push(structuredClone(patchEntry));
+      indexById.set(patchEntry.id, merged.length - 1);
+      continue;
+    }
+    merged[existingIndex] = applyQaMergePatch(merged[existingIndex], patchEntry);
+  }
+
+  return merged;
+}
+
+function applyQaMergePatch(target: unknown, patch: unknown): unknown {
   if (!isPlainObject(patch)) {
     return structuredClone(patch);
   }
@@ -148,6 +156,13 @@ function applyQaMergePatch(target: unknown, patch: unknown): unknown {
     if (value === null) {
       delete base[key];
       continue;
+    }
+    if (Array.isArray(base[key]) && Array.isArray(value)) {
+      const mergedArray = mergeQaObjectArraysById(base[key] as unknown[], value);
+      if (mergedArray) {
+        base[key] = mergedArray;
+        continue;
+      }
     }
     base[key] = applyQaMergePatch(base[key], value);
   }
