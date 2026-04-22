@@ -49,6 +49,7 @@ import {
   DEFAULT_OPENCLAW_BROWSER_COLOR,
   DEFAULT_OPENCLAW_BROWSER_PROFILE_NAME,
 } from "./constants.js";
+import { BrowserCdpEndpointBlockedError } from "./errors.js";
 
 const log = createSubsystemLogger("browser").child("chrome");
 
@@ -201,7 +202,10 @@ async function fetchChromeVersion(
 ): Promise<ChromeVersion | null> {
   try {
     return await readChromeVersion(cdpUrl, timeoutMs, ssrfPolicy);
-  } catch {
+  } catch (error) {
+    if (error instanceof BrowserCdpEndpointBlockedError) {
+      throw error;
+    }
     return null;
   }
 }

@@ -93,16 +93,21 @@ export default definePluginEntry({
         : !runtimeConfigAvailable && isThreadOwnershipConfig(api.pluginConfig)
           ? api.pluginConfig
           : {};
+      const configuredForwarderUrl =
+        typeof pluginCfg.forwarderUrl === "string" ? pluginCfg.forwarderUrl : undefined;
+      const configuredAbTestChannels = Array.isArray(pluginCfg.abTestChannels)
+        ? pluginCfg.abTestChannels
+        : undefined;
       return {
         currentConfig,
         forwarderUrl: (
-          pluginCfg.forwarderUrl ??
+          configuredForwarderUrl ??
           process.env.SLACK_FORWARDER_URL ??
           "http://slack-forwarder:8750"
         ).replace(/\/$/, ""),
         abTestChannels: new Set(
           (
-            pluginCfg.abTestChannels ??
+            configuredAbTestChannels ??
             process.env.THREAD_OWNERSHIP_CHANNELS?.split(",").filter(Boolean) ??
             []
           )
