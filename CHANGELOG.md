@@ -15,6 +15,7 @@ Docs: https://docs.openclaw.ai
 - Providers/Tencent: add the bundled Tencent Cloud provider plugin with TokenHub and Token Plan onboarding, docs, `hy3-preview` model catalog entries, and tiered Hy3 pricing metadata. (#68460) Thanks @JuniperSling.
 - TUI: add local embedded mode for running terminal chats without a Gateway while keeping plugin approval gates enforced. (#66767) Thanks @fuller-stack-dev.
 - CLI/Claude: keep compatible `claude-cli` runs on a warm stdio session and resume from the stored Claude session after Gateway restarts or idle exits. (#69679) Thanks @obviyus.
+- LiteLLM/images: register `litellm` as an image-generation provider so `image_generate model=litellm/...` calls and `agents.defaults.imageGenerationModel.fallbacks` entries resolve through the LiteLLM proxy instead of failing with `No image-generation provider registered for litellm`. Uses OpenAI-compatible `/images/generations` and `/images/edits` endpoints, reuses the existing LiteLLM API key, and auto-allows private network when the configured baseUrl is loopback or RFC1918 to cover the common self-hosted proxy case.
 
 ### Fixes
 
