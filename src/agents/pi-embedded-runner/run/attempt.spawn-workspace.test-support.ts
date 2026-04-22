@@ -602,7 +602,9 @@ vi.mock("../tool-name-allowlist.js", () => ({
 
 vi.mock("../tool-split.js", () => ({
   splitSdkTools: ({ tools }: { tools: unknown[] }) => ({
-    builtInTools: [],
+    toolNames: tools
+      .map((tool) => (tool && typeof tool === "object" ? (tool as { name?: unknown }).name : null))
+      .filter((name): name is string => typeof name === "string" && name.length > 0),
     customTools: tools,
   }),
 }));
