@@ -452,7 +452,7 @@ async function loadCostUsageSummaryForAgents(params: {
     });
   }
 
-  const summaries = await Promise.all(
+  const results = await Promise.allSettled(
     params.agentIds.map((agentId) =>
       loadCostUsageSummary({
         startMs: params.startMs,
@@ -462,6 +462,17 @@ async function loadCostUsageSummaryForAgents(params: {
       }),
     ),
   );
+  const summaries = results.flatMap((result) =>
+    result.status === "fulfilled" ? [result.value] : [],
+  );
+  if (summaries.length === 0) {
+    const firstRejected = results.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected",
+    );
+    if (firstRejected) {
+      throw firstRejected.reason;
+    }
+  }
   return mergeCostUsageSummaries({
     summaries,
     startMs: params.startMs,
