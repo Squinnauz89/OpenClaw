@@ -1236,6 +1236,39 @@ export function resolveSessionModelIdentityRef(
   return { provider: resolved.provider, model: resolved.model };
 }
 
+export function resolveGatewayThinkingDefault(params: {
+  cfg: OpenClawConfig;
+  agentId: string;
+  provider: string;
+  model: string;
+  catalog?: ModelCatalogEntry[];
+}): string | undefined {
+  const agentThinkingDefault = resolveAgentConfig(params.cfg, params.agentId)?.thinkingDefault;
+  const configuredModels = params.cfg.agents?.defaults?.models;
+  const selectedModelKey = modelKey(params.provider, params.model);
+  const selectedLegacyModelKey = legacyModelKey(params.provider, params.model);
+  const perModelThinking =
+    configuredModels?.[selectedModelKey]?.params?.thinking ??
+    (selectedLegacyModelKey
+      ? configuredModels?.[selectedLegacyModelKey]?.params?.thinking
+      : undefined);
+  const canResolveThinkingDefaultFromConfig =
+    Boolean(agentThinkingDefault) ||
+    Boolean(params.cfg.agents?.defaults?.thinkingDefault) ||
+    Boolean(perModelThinking);
+  return (
+    agentThinkingDefault ??
+    (params.catalog || canResolveThinkingDefaultFromConfig
+      ? resolveThinkingDefault({
+          cfg: params.cfg,
+          provider: params.provider,
+          model: params.model,
+          catalog: params.catalog,
+        })
+      : undefined)
+  );
+}
+
 export function buildGatewaySessionRow(params: {
   cfg: OpenClawConfig;
   storePath: string;
@@ -1362,29 +1395,13 @@ export function buildGatewaySessionRow(params: {
     );
   const selectedModelProvider = selectedModel?.provider ?? modelProvider ?? DEFAULT_PROVIDER;
   const selectedModelId = selectedModel?.model ?? model ?? DEFAULT_MODEL;
-  const agentThinkingDefault = resolveAgentConfig(cfg, sessionAgentId)?.thinkingDefault;
-  const configuredModels = cfg.agents?.defaults?.models;
-  const selectedModelKey = modelKey(selectedModelProvider, selectedModelId);
-  const selectedLegacyModelKey = legacyModelKey(selectedModelProvider, selectedModelId);
-  const perModelThinking =
-    configuredModels?.[selectedModelKey]?.params?.thinking ??
-    (selectedLegacyModelKey
-      ? configuredModels?.[selectedLegacyModelKey]?.params?.thinking
-      : undefined);
-  const canResolveThinkingDefaultFromConfig =
-    Boolean(agentThinkingDefault) ||
-    Boolean(cfg.agents?.defaults?.thinkingDefault) ||
-    Boolean(perModelThinking);
-  const effectiveThinkingDefault =
-    agentThinkingDefault ??
-    (params.catalog || canResolveThinkingDefaultFromConfig
-      ? resolveThinkingDefault({
-          cfg,
-          provider: selectedModelProvider,
-          model: selectedModelId,
-          catalog: params.catalog,
-        })
-      : undefined);
+  const effectiveThinkingDefault = resolveGatewayThinkingDefault({
+    cfg,
+    agentId: sessionAgentId,
+    provider: selectedModelProvider,
+    model: selectedModelId,
+    catalog: params.catalog,
+  });
 
   let derivedTitle: string | undefined;
   let lastMessagePreview: string | undefined;
