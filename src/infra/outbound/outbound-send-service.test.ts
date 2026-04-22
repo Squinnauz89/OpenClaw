@@ -3,8 +3,11 @@ import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../utils/message-
 
 const getDefaultMediaLocalRootsMock = vi.hoisted(() => vi.fn(() => []));
 const dispatchChannelMessageActionMock = vi.hoisted(() => vi.fn());
+const resolveOutboundChannelPluginMock = vi.hoisted(() => vi.fn());
 const sendMessageMock = vi.hoisted(() => vi.fn());
 const sendPollMock = vi.hoisted(() => vi.fn());
+const callGatewayLeastPrivilegeMock = vi.hoisted(() => vi.fn());
+const randomIdempotencyKeyMock = vi.hoisted(() => vi.fn(() => "idem-gateway-send"));
 const getAgentScopedMediaLocalRootsForSourcesMock = vi.hoisted(() =>
   vi.fn<(params: { cfg: unknown; agentId?: string; mediaSources?: readonly string[] }) => string[]>(
     () => ["/tmp/agent-roots"],
@@ -49,8 +52,11 @@ const appendAssistantMessageToSessionTranscriptMock = vi.hoisted(() =>
 const mocks = {
   getDefaultMediaLocalRoots: getDefaultMediaLocalRootsMock,
   dispatchChannelMessageAction: dispatchChannelMessageActionMock,
+  resolveOutboundChannelPlugin: resolveOutboundChannelPluginMock,
   sendMessage: sendMessageMock,
   sendPoll: sendPollMock,
+  callGatewayLeastPrivilege: callGatewayLeastPrivilegeMock,
+  randomIdempotencyKey: randomIdempotencyKeyMock,
   getAgentScopedMediaLocalRootsForSources: getAgentScopedMediaLocalRootsForSourcesMock,
   createAgentScopedHostMediaReadFile: createAgentScopedHostMediaReadFileMock,
   resolveAgentScopedOutboundMediaAccess: resolveAgentScopedOutboundMediaAccessMock,
@@ -61,9 +67,18 @@ vi.mock("../../channels/plugins/message-action-dispatch.js", () => ({
   dispatchChannelMessageAction: mocks.dispatchChannelMessageAction,
 }));
 
+vi.mock("./channel-resolution.js", () => ({
+  resolveOutboundChannelPlugin: mocks.resolveOutboundChannelPlugin,
+}));
+
 vi.mock("./message.js", () => ({
   sendMessage: mocks.sendMessage,
   sendPoll: mocks.sendPoll,
+}));
+
+vi.mock("./message.gateway.runtime.js", () => ({
+  callGatewayLeastPrivilege: mocks.callGatewayLeastPrivilege,
+  randomIdempotencyKey: mocks.randomIdempotencyKey,
 }));
 
 vi.mock("../../media/read-capability.js", () => ({
@@ -176,8 +191,11 @@ describe("executeSendAction", () => {
 
   beforeEach(() => {
     mocks.dispatchChannelMessageAction.mockClear();
+    mocks.resolveOutboundChannelPlugin.mockReset();
     mocks.sendMessage.mockClear();
     mocks.sendPoll.mockClear();
+    mocks.callGatewayLeastPrivilege.mockReset();
+    mocks.randomIdempotencyKey.mockClear();
     mocks.getDefaultMediaLocalRoots.mockClear();
     mocks.getAgentScopedMediaLocalRootsForSources.mockClear();
     mocks.createAgentScopedHostMediaReadFile.mockClear();
@@ -433,6 +451,123 @@ describe("executeSendAction", () => {
 
     expect(result.handledBy).toBe("plugin");
     expect(mocks.sendPoll).not.toHaveBeenCalled();
+  });
+
+  it("routes plugin sends through the gateway when the channel requests gateway execution", async () => {
+    mocks.resolveOutboundChannelPlugin.mockReturnValue({
+      actions: {
+        resolveExecutionMode: ({ action }: { action: string }) =>
+          action === "send" ? "gateway" : "local",
+      },
+    });
+    mocks.callGatewayLeastPrivilege.mockResolvedValue({
+      ok: true,
+      messageId: "msg-gateway",
+    });
+
+    const result = await executeSendAction({
+      ctx: {
+        cfg: {},
+        channel: "telegram",
+        params: {
+          to: "-1003863755361",
+          message: "hello",
+        },
+        sessionKey: "agent:main:demo-outbound:channel:123",
+        sessionId: "session-123",
+        agentId: "agent-9",
+        requesterSenderId: "trusted-user",
+        gateway: {
+          url: "http://127.0.0.1:18789",
+          token: "tok",
+          timeoutMs: 5000,
+          clientName: GATEWAY_CLIENT_NAMES.GATEWAY_CLIENT,
+          mode: GATEWAY_CLIENT_MODES.BACKEND,
+        },
+        mirror: {
+          sessionKey: "agent:main:demo-outbound:channel:123",
+          agentId: "agent-9",
+        },
+        dryRun: false,
+      },
+      to: "-1003863755361",
+      message: "hello",
+    });
+
+    expect(mocks.callGatewayLeastPrivilege).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "message.action",
+        params: expect.objectContaining({
+          channel: "telegram",
+          action: "send",
+          params: {
+            to: "-1003863755361",
+            message: "hello",
+          },
+          requesterSenderId: "trusted-user",
+          sessionKey: "agent:main:demo-outbound:channel:123",
+          sessionId: "session-123",
+          agentId: "agent-9",
+          idempotencyKey: "idem-gateway-send",
+        }),
+      }),
+    );
+    expect(mocks.dispatchChannelMessageAction).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      handledBy: "plugin",
+      payload: {
+        ok: true,
+        messageId: "msg-gateway",
+      },
+    });
+    expectMirrorWrite({
+      agentId: "agent-9",
+      sessionKey: "agent:main:demo-outbound:channel:123",
+      text: "hello",
+    });
+  });
+
+  it("falls back to local plugin dispatch when gateway execution fails", async () => {
+    mocks.resolveOutboundChannelPlugin.mockReturnValue({
+      actions: {
+        resolveExecutionMode: ({ action }: { action: string }) =>
+          action === "send" ? "gateway" : "local",
+      },
+    });
+    mocks.callGatewayLeastPrivilege.mockRejectedValue(new Error("gateway down"));
+    mocks.dispatchChannelMessageAction.mockResolvedValue(pluginActionResult("msg-plugin"));
+
+    const result = await executeSendAction({
+      ctx: {
+        cfg: {},
+        channel: "telegram",
+        params: {
+          to: "-1003863755361",
+          message: "hello",
+        },
+        gateway: {
+          clientName: GATEWAY_CLIENT_NAMES.GATEWAY_CLIENT,
+          mode: GATEWAY_CLIENT_MODES.BACKEND,
+        },
+        dryRun: false,
+      },
+      to: "-1003863755361",
+      message: "hello",
+    });
+
+    expect(mocks.callGatewayLeastPrivilege).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatchChannelMessageAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        channel: "telegram",
+        action: "send",
+      }),
+    );
+    expect(result.handledBy).toBe("plugin");
+    expect(result.toolResult).toMatchObject({
+      ok: true,
+      value: { messageId: "msg-plugin" },
+    });
   });
 
   it("does not invoke shared poll parsing before plugin poll dispatch", async () => {
