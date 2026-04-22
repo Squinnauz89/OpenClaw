@@ -1,6 +1,7 @@
 import { readErrorName } from "../infra/errors.js";
 import {
   classifyFailoverSignal,
+  inferSignalStatus,
   type FailoverClassification,
   type FailoverSignal,
 } from "./pi-embedded-helpers/errors.js";
@@ -275,7 +276,7 @@ function resolveFailoverClassificationFromError(err: unknown): FailoverClassific
   }
   const signal = normalizeErrorSignal(err);
   const hasExplicitFailoverMetadata =
-    typeof signal.status === "number" || typeof signal.code === "string";
+    typeof inferSignalStatus(signal) === "number" || typeof signal.code === "string";
 
   const classification = classifyFailoverSignal(signal);
   if (!classification || classification.kind === "context_overflow") {
