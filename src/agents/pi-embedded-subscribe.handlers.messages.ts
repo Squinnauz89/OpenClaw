@@ -361,7 +361,6 @@ export function handleMessageStart(
   // may deliver late text_end updates after message_end, which would otherwise
   // re-trigger block replies.
   ctx.resetAssistantMessageState(ctx.state.assistantTexts.length);
-  ctx.state.hadThinkingInMessage = false;
   // Use assistant message_start as the earliest "writing" signal for typing.
   void ctx.params.onAssistantMessageStart?.();
 }
@@ -466,7 +465,9 @@ export function handleMessageUpdate(
     const previousStreamItemId = ctx.state.lastAssistantStreamItemId;
     if (previousStreamItemId && previousStreamItemId !== streamItemId) {
       void ctx.flushBlockReplyBuffer({ assistantMessageIndex: ctx.state.assistantMessageIndex });
+      const preserveThinking = ctx.state.hadThinkingInMessage;
       ctx.resetAssistantMessageState(ctx.state.assistantTexts.length);
+      ctx.state.hadThinkingInMessage = preserveThinking;
       void ctx.params.onAssistantMessageStart?.();
     }
     ctx.state.lastAssistantStreamItemId = streamItemId;
