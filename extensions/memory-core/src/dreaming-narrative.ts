@@ -56,6 +56,10 @@ type Logger = {
   error: (message: string) => void;
 };
 
+export type DreamNarrativeResult = {
+  fallbackUsed: boolean;
+};
+
 // ── Constants ──────────────────────────────────────────────────────────
 
 const NARRATIVE_SYSTEM_PROMPT = [
@@ -841,11 +845,11 @@ export async function generateAndAppendDreamNarrative(params: {
   nowMs?: number;
   timezone?: string;
   logger: Logger;
-}): Promise<void> {
+}): Promise<DreamNarrativeResult> {
   const nowMs = Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now();
 
   if (params.data.snippets.length === 0 && !params.data.promotions?.length) {
-    return;
+    return { fallbackUsed: false };
   }
 
   const sessionKey = buildNarrativeSessionKey({
@@ -869,7 +873,7 @@ export async function generateAndAppendDreamNarrative(params: {
       logger: params.logger,
     });
     if (!runId) {
-      return;
+      return { fallbackUsed: true };
     }
 
     const result = await params.subagent.waitForRun({
@@ -882,7 +886,7 @@ export async function generateAndAppendDreamNarrative(params: {
       params.logger.warn(
         `memory-core: narrative generation ended with status=${result.status} for ${params.data.phase} phase.`,
       );
-      return;
+      return { fallbackUsed: false };
     }
 
     const { messages } = await params.subagent.getSessionMessages({
@@ -895,7 +899,7 @@ export async function generateAndAppendDreamNarrative(params: {
       params.logger.warn(
         `memory-core: narrative generation produced no text for ${params.data.phase} phase.`,
       );
-      return;
+      return { fallbackUsed: false };
     }
 
     await appendNarrativeEntry({
@@ -908,11 +912,13 @@ export async function generateAndAppendDreamNarrative(params: {
     params.logger.info(
       `memory-core: dream diary entry written for ${params.data.phase} phase [workspace=${params.workspaceDir}].`,
     );
+    return { fallbackUsed: false };
   } catch (err) {
     // Narrative generation is best-effort — never fail the parent phase.
     params.logger.warn(
       `memory-core: narrative generation failed for ${params.data.phase} phase: ${formatErrorMessage(err)}`,
     );
+    return { fallbackUsed: false };
   } finally {
     if (params.subagent && runId && waitStatus === "timeout") {
       try {
