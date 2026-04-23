@@ -195,7 +195,16 @@ describe("diagnostic support export", () => {
         service: {
           loaded: true,
           command: {
-            programArguments: ["openclaw", "gateway", "run", "--token", fakeToken],
+            programArguments: [
+              "openclaw",
+              "gateway",
+              "run",
+              "--token",
+              fakeToken,
+              "--nvidia-api-key",
+              fakeToken,
+              `--openai-api-key=${fakeToken}`,
+            ],
             environment: {
               HOME: tempDir,
               OPENCLAW_GATEWAY_TOKEN: fakeToken,
@@ -320,6 +329,9 @@ describe("diagnostic support export", () => {
       "run",
       "--token",
       "<redacted>",
+      "--nvidia-api-key",
+      "<redacted>",
+      "--openai-api-key=<redacted>",
     ]);
     expect(status.data?.service?.command?.environment?.OPENCLAW_GATEWAY_TOKEN).toBe("<redacted>");
     expect(JSON.stringify(status)).toContain(

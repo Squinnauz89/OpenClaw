@@ -134,10 +134,17 @@ async function resolveLiteralPrefixProviderIds(params: {
   env?: NodeJS.ProcessEnv;
 }): Promise<Set<string>> {
   const { resolvePluginProviders } = await loadResolvedModelPickerRuntime();
+  // Display-only metadata read. Do not activate plugins, do not poison the
+  // shared registry cache, and refuse untrusted workspace plugins — this path
+  // runs on every picker invocation, so it must not widen the plugin-load
+  // surface beyond what the rest of the picker already gates on user intent.
   const providers = resolvePluginProviders({
     config: params.cfg,
     workspaceDir: params.workspaceDir,
     env: params.env,
+    activate: false,
+    cache: false,
+    includeUntrustedWorkspacePlugins: false,
   });
   const ids = new Set<string>();
   for (const provider of providers) {
