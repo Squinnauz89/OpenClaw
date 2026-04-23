@@ -402,36 +402,6 @@ describe("deliverReplies", () => {
     );
   });
 
-  it("passes shared routing fields to message_sending hooks", async () => {
-    messageHookRunner.hasHooks.mockImplementation((name: string) => name === "message_sending");
-
-    const runtime = createRuntime(false);
-    const sendMessage = vi.fn().mockResolvedValue({ message_id: 3, chat: { id: "123" } });
-    const bot = createBot({ sendMessage });
-
-    await deliverWith({
-      replies: [{ text: "caption", replyToId: "500" }],
-      runtime,
-      bot,
-      replyToMode: "all",
-      thread: { id: 42, scope: "forum" },
-    });
-
-    expect(messageHookRunner.runMessageSending).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: "123",
-        content: "caption",
-        replyToId: 500,
-        threadId: 42,
-        metadata: expect.objectContaining({
-          channel: "telegram",
-          threadId: 42,
-        }),
-      }),
-      expect.objectContaining({ channelId: "telegram", conversationId: "123" }),
-    );
-  });
-
   it("invokes onVoiceRecording before sending a voice note", async () => {
     const events: string[] = [];
     const runtime = createRuntime(false);
@@ -696,6 +666,57 @@ describe("deliverReplies", () => {
       }),
     ).resolves.toEqual({ delivered: false });
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("parses reply tags from telegram reply text before delivery", async () => {
+    const runtime = createRuntime(false);
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 23, chat: { id: "123" } });
+    const bot = createBot({ sendMessage });
+
+    await deliverReplies({
+      replies: [{ text: "[[reply_to:42]] hello" }],
+      chatId: "123",
+      token: "tok",
+      runtime,
+      bot,
+      replyToMode: "all",
+      textLimit: 4000,
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(
+      "123",
+      expect.stringContaining("hello"),
+      expect.objectContaining({
+        reply_to_message_id: 42,
+      }),
+    );
+  });
+
+  it("honors [[reply_to_current]] even when replyToMode is off", async () => {
+    const runtime = createRuntime(false);
+    const sendMessage = vi.fn().mockResolvedValue({ message_id: 24, chat: { id: "123" } });
+    const bot = createBot({ sendMessage });
+
+    await deliverReplies({
+      replies: [{ text: "[[reply_to_current]] hello" }],
+      currentMessageId: "77",
+      chatId: "123",
+      token: "tok",
+      runtime,
+      bot,
+      replyToMode: "off",
+      textLimit: 4000,
+    });
+
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(
+      "123",
+      expect.stringContaining("hello"),
+      expect.objectContaining({
+        reply_to_message_id: 77,
+      }),
+    );
   });
 
   it("uses reply_to_message_id when quote text is provided", async () => {
@@ -966,7 +987,7 @@ describe("deliverReplies", () => {
     const bot = createBot({ sendMessage, pinChatMessage });
 
     await deliverReplies({
-      replies: [{ text: "chunk-one\n\nchunk-two", delivery: { pin: true } }],
+      replies: [{ text: "chunk-one\n\nchunk-two", channelData: { telegram: { pin: true } } }],
       chatId: "123",
       token: "tok",
       runtime,
@@ -979,25 +1000,6 @@ describe("deliverReplies", () => {
     expect(pinChatMessage).toHaveBeenCalledWith("123", 101, { disable_notification: true });
   });
 
-  it("honors notify on reply delivery pins", async () => {
-    const runtime = createRuntime();
-    const sendMessage = vi.fn().mockResolvedValue({ message_id: 101, chat: { id: "123" } });
-    const pinChatMessage = vi.fn().mockResolvedValue(true);
-    const bot = createBot({ sendMessage, pinChatMessage });
-
-    await deliverReplies({
-      replies: [{ text: "hello", delivery: { pin: { enabled: true, notify: true } } }],
-      chatId: "123",
-      token: "tok",
-      runtime,
-      bot,
-      replyToMode: "off",
-      textLimit: 4096,
-    });
-
-    expect(pinChatMessage).toHaveBeenCalledWith("123", 101, { disable_notification: false });
-  });
-
   it("continues when pinning fails", async () => {
     const runtime = createRuntime();
     const sendMessage = vi.fn().mockResolvedValue({ message_id: 201, chat: { id: "123" } });
@@ -1005,7 +1007,7 @@ describe("deliverReplies", () => {
     const bot = createBot({ sendMessage, pinChatMessage });
 
     await deliverWith({
-      replies: [{ text: "hello", delivery: { pin: true } }],
+      replies: [{ text: "hello", channelData: { telegram: { pin: true } } }],
       runtime,
       bot,
     });

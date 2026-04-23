@@ -691,6 +691,7 @@ export const registerTelegramNativeCommands = ({
     cfg: OpenClawConfig;
     chatId: string | number;
     accountId: string;
+    currentMessageId?: string | number;
     sessionKeyForInternalHooks?: string;
     policySessionKey?: string;
     mirrorIsGroup?: boolean;
@@ -704,6 +705,8 @@ export const registerTelegramNativeCommands = ({
     cfg: params.cfg,
     chatId: String(params.chatId),
     accountId: params.accountId,
+    currentMessageId:
+      params.currentMessageId == null ? undefined : String(params.currentMessageId),
     sessionKeyForInternalHooks: params.sessionKeyForInternalHooks,
     policySessionKey: params.policySessionKey,
     mirrorIsGroup: params.mirrorIsGroup,
@@ -863,6 +866,7 @@ export const registerTelegramNativeCommands = ({
           cfg: executionCfg,
           chatId,
           accountId: route.accountId,
+          currentMessageId: msg.message_id,
           sessionKeyForInternalHooks: commandSessionKey,
           policySessionKey: commandTargetSessionKey,
           mirrorIsGroup: isGroup,
@@ -1050,6 +1054,7 @@ export const registerTelegramNativeCommands = ({
           cfg: runtimeCfg,
           chatId,
           accountId: route.accountId,
+          currentMessageId: msg.message_id,
           sessionKeyForInternalHooks: route.sessionKey,
           policySessionKey: route.sessionKey,
           mirrorIsGroup: isGroup,
@@ -1136,7 +1141,7 @@ export const registerTelegramNativeCommands = ({
               linkPreview: runtimeTelegramCfg.linkPreview,
               buttons: telegramResultData?.buttons,
             });
-            recordSentMessage(chatId, progressMessageId, runtimeCfg);
+            recordSentMessage(chatId, progressMessageId);
             emitTelegramMessageSentHooks({
               sessionKeyForInternalHooks: route.sessionKey,
               chatId: String(chatId),
