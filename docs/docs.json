@@ -201,7 +201,15 @@
       "destination": "/channels/line"
     },
     {
+      "source": "/glm",
+      "destination": "/providers/zai"
+    },
+    {
       "source": "/zai",
+      "destination": "/providers/zai"
+    },
+    {
+      "source": "/providers/glm",
       "destination": "/providers/zai"
     },
     {
