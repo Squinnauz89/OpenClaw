@@ -768,6 +768,37 @@ describe("generateAndAppendDreamNarrative", () => {
     expect(content).toContain("A background narrative turned the fragments into prose.");
   });
 
+  it("surfaces non-transient background gateway failures instead of silently falling back", async () => {
+    const workspaceDir = await createTempWorkspace("openclaw-dreaming-narrative-");
+    const subagent = createMockSubagent("");
+    subagent.run.mockRejectedValue(new RequestScopedSubagentRuntimeError());
+    const backgroundSubagent = createMockSubagent("");
+    backgroundSubagent.run.mockRejectedValue(new Error("schema validation exploded"));
+    setGatewaySubagentRuntime(backgroundSubagent);
+    const logger = createMockLogger();
+
+    await generateAndAppendDreamNarrative({
+      subagent,
+      workspaceDir,
+      data: { phase: "light", snippets: ["background retries should not hide real failures"] },
+      nowMs: Date.parse("2026-04-05T03:00:00Z"),
+      timezone: "UTC",
+      logger,
+    });
+
+    expect(subagent.run).toHaveBeenCalledOnce();
+    expect(backgroundSubagent.run).toHaveBeenCalledOnce();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining("narrative generation failed for light phase"),
+    );
+    expect(logger.warn).not.toHaveBeenCalledWith(
+      expect.stringContaining("narrative generation used fallback"),
+    );
+    await expect(fs.access(path.join(workspaceDir, "DREAMS.md"))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+
   it("falls back when the request-scoped runtime error is detected by stable code", async () => {
     const workspaceDir = await createTempWorkspace("openclaw-dreaming-narrative-");
     const subagent = createMockSubagent("");
