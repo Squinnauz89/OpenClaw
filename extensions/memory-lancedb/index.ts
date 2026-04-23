@@ -177,16 +177,30 @@ class Embeddings {
   }
 
   async embed(text: string): Promise<number[]> {
-    const params: { model: string; input: string; dimensions?: number } = {
+    ensureGlobalUndiciEnvProxyDispatcher();
+    const response = await this.client.embeddings.create({
       model: this.model,
       input: text,
-    };
-    if (this.dimensions) {
-      params.dimensions = this.dimensions;
+    });
+    return this.trimEmbedding(response.data[0].embedding);
+  }
+
+  private trimEmbedding(embedding: number[]): number[] {
+    const dimensions = this.dimensions;
+    if (typeof dimensions !== "number") {
+      return embedding;
     }
-    ensureGlobalUndiciEnvProxyDispatcher();
-    const response = await this.client.embeddings.create(params);
-    return response.data[0].embedding;
+    if (!Number.isFinite(dimensions) || !Number.isInteger(dimensions) || dimensions <= 0) {
+      throw new Error(
+        `Embedding model ${this.model} has invalid dimensions ${dimensions}; expected a finite positive integer`,
+      );
+    }
+    if (embedding.length < dimensions) {
+      throw new Error(
+        `Embedding model ${this.model} returned ${embedding.length} dimensions, need at least ${dimensions} for local truncation`,
+      );
+    }
+    return embedding.slice(0, dimensions);
   }
 }
 
