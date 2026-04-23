@@ -398,4 +398,12 @@ describe("handleModelsCommand", () => {
     expect(modelsAddMocks.addModelToConfig).not.toHaveBeenCalled();
     expect(configWriteTargetMocks.resolveConfigWriteTargetFromPath).not.toHaveBeenCalled();
   });
+
+  it("bypasses model catalog cache to avoid stale picker data (#69750)", async () => {
+    const result = await handleModelsCommand(buildModelsParams("/models", cfg, "telegram"), true);
+    expect(result?.shouldContinue).toBe(false);
+    expect(modelCatalogMocks.loadModelCatalog).toHaveBeenCalledWith(
+      expect.objectContaining({ useCache: false }),
+    );
+  });
 });
