@@ -122,7 +122,84 @@ export function shouldWarnOnOrphanedUserRepair(
   return trigger === "user" || trigger === "manual";
 }
 
-function extractUserMessagePlainText(content: unknown): string | undefined {
+const MAX_STRUCTURED_MEDIA_REF_CHARS = 300;
+
+function summarizeStructuredMediaRef(label: string, value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const dataUriMatch = trimmed.match(/^data:([^;,]+)?(?:;[^,]*)?,/i);
+  if (dataUriMatch) {
+    const mimeType = dataUriMatch[1]?.trim() || "unknown";
+    return `[${label}] inline data URI (${mimeType}, ${trimmed.length} chars)`;
+  }
+  if (trimmed.length > MAX_STRUCTURED_MEDIA_REF_CHARS) {
+    return `[${label}] ${trimmed.slice(0, MAX_STRUCTURED_MEDIA_REF_CHARS)}... (${trimmed.length} chars)`;
+  }
+  return `[${label}] ${trimmed}`;
+}
+
+function stringifyStructuredJsonFallback(part: unknown): string | undefined {
+  try {
+    const serialized = JSON.stringify(part);
+    if (!serialized || serialized === "{}") {
+      return undefined;
+    }
+    const withoutInlineData = serialized.replace(
+      /data:[^"'\\\s]+/gi,
+      (match) => `[inline data URI: ${match.length} chars]`,
+    );
+    return withoutInlineData.length > 1_000
+      ? `${withoutInlineData.slice(0, 1_000)}... (${withoutInlineData.length} chars)`
+      : withoutInlineData;
+  } catch {
+    return undefined;
+  }
+}
+
+function stringifyStructuredContentPart(part: unknown): string | undefined {
+  if (!part || typeof part !== "object") {
+    return undefined;
+  }
+  const record = part as Record<string, unknown>;
+  if (record.type === "text") {
+    const text = typeof record.text === "string" ? record.text.trim() : "";
+    return text || undefined;
+  }
+  if (record.type === "image_url") {
+    const imageUrl = record.image_url;
+    const url =
+      typeof imageUrl === "string"
+        ? imageUrl
+        : imageUrl && typeof imageUrl === "object"
+          ? (imageUrl as { url?: unknown }).url
+          : undefined;
+    return summarizeStructuredMediaRef("image_url", url);
+  }
+  if (record.type === "image" || record.type === "input_image") {
+    return (
+      summarizeStructuredMediaRef(record.type, record.url) ??
+      summarizeStructuredMediaRef(record.type, record.source)
+    );
+  }
+  if (typeof record.type === "string") {
+    const typedRef =
+      summarizeStructuredMediaRef(record.type, record.audio_url) ??
+      summarizeStructuredMediaRef(record.type, record.media_url) ??
+      summarizeStructuredMediaRef(record.type, record.url) ??
+      summarizeStructuredMediaRef(record.type, record.source);
+    if (typedRef) {
+      return typedRef;
+    }
+  }
+  return stringifyStructuredJsonFallback(part);
+}
+
+function extractUserMessagePromptText(content: unknown): string | undefined {
   if (typeof content === "string") {
     const trimmed = content.trim();
     return trimmed || undefined;
@@ -131,11 +208,10 @@ function extractUserMessagePlainText(content: unknown): string | undefined {
     return undefined;
   }
   const text = content
-    .flatMap((part) =>
-      part && typeof part === "object" && "type" in part && part.type === "text"
-        ? [typeof part.text === "string" ? part.text : ""]
-        : [],
-    )
+    .flatMap((part) => {
+      const text = stringifyStructuredContentPart(part);
+      return text ? [text] : [];
+    })
     .join("\n")
     .trim();
   return text || undefined;
@@ -145,14 +221,13 @@ export function mergeOrphanedTrailingUserPrompt(params: {
   prompt: string;
   trigger: EmbeddedRunAttemptParams["trigger"];
   leafMessage: { content?: unknown };
-}): { prompt: string; merged: boolean } {
-  if (!shouldWarnOnOrphanedUserRepair(params.trigger)) {
-    return { prompt: params.prompt, merged: false };
+}): { prompt: string; merged: boolean; removeLeaf: boolean } {
+  const orphanText = extractUserMessagePromptText(params.leafMessage.content);
+  if (!orphanText) {
+    return { prompt: params.prompt, merged: false, removeLeaf: true };
   }
-
-  const orphanText = extractUserMessagePlainText(params.leafMessage.content);
-  if (!orphanText || orphanText.length < 4 || params.prompt.includes(orphanText)) {
-    return { prompt: params.prompt, merged: false };
+  if (params.prompt.includes(orphanText)) {
+    return { prompt: params.prompt, merged: false, removeLeaf: true };
   }
 
   return {
@@ -163,6 +238,7 @@ export function mergeOrphanedTrailingUserPrompt(params: {
       params.prompt,
     ].join("\n"),
     merged: true,
+    removeLeaf: true,
   };
 }
 
