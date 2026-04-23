@@ -79,11 +79,15 @@ function resolveSkillsWatchPollIntervalMs(): number | undefined {
   if (!Number.isFinite(value) || value <= 0) {
     return undefined;
   }
+  const interval = Math.floor(value);
+  if (interval < 1) {
+    return undefined;
+  }
   logAcceptedEnvOption({
     key: SKILLS_WATCH_POLL_INTERVAL_ENV,
     description: "set the chokidar polling interval for the skills watcher in milliseconds",
   });
-  return Math.floor(value);
+  return interval;
 }
 
 function resolveWatchPaths(workspaceDir: string, config?: OpenClawConfig): string[] {

@@ -148,6 +148,29 @@ describe("ensureSkillsWatcher", () => {
     expect(opts.interval).toBeUndefined();
   });
 
+  it("ignores polling interval env values that floor to zero", async () => {
+    process.env.OPENCLAW_SKILLS_WATCH_POLLING = "1";
+    process.env.OPENCLAW_SKILLS_WATCH_POLL_INTERVAL_MS = "0.5";
+
+    refreshModule.ensureSkillsWatcher({ workspaceDir: "/tmp/workspace" });
+
+    const firstCall = (
+      watchMock.mock.calls as unknown as Array<
+        [
+          string[],
+          {
+            usePolling?: boolean;
+            interval?: number;
+          },
+        ]
+      >
+    )[0];
+    const opts = firstCall?.[1] ?? {};
+
+    expect(opts.usePolling).toBe(true);
+    expect(opts.interval).toBeUndefined();
+  });
+
   it("recreates the watcher when polling settings change", async () => {
     refreshModule.ensureSkillsWatcher({ workspaceDir: "/tmp/workspace" });
     expect(watchMock).toHaveBeenCalledTimes(1);
