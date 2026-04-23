@@ -142,6 +142,7 @@ async function buildWebchatAssistantMediaMessage(
 
 export const DEFAULT_CHAT_HISTORY_TEXT_MAX_CHARS = 8_000;
 export const CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES = 128 * 1024;
+const CHAT_HISTORY_MAX_INLINE_IMAGE_DATA_BYTES = 48 * 1024;
 const CHAT_HISTORY_OVERSIZED_PLACEHOLDER = "[chat.history omitted: message too large]";
 let chatHistoryPlaceholderEmitCount = 0;
 const CHANNEL_AGNOSTIC_SESSION_SCOPES = new Set([
@@ -638,7 +639,11 @@ function extractChatHistoryBlockText(message: unknown): string | undefined {
 
 function sanitizeChatHistoryContentBlock(
   block: unknown,
-  opts?: { preserveExactToolPayload?: boolean; maxChars?: number },
+  opts?: {
+    preserveExactToolPayload?: boolean;
+    maxChars?: number;
+    inlineImageBudget?: { remainingBytes: number };
+  },
 ): { block: unknown; changed: boolean } {
   if (!block || typeof block !== "object") {
     return { block, changed: false };
@@ -695,10 +700,29 @@ function sanitizeChatHistoryContentBlock(
   }
   const type = typeof entry.type === "string" ? entry.type : "";
   if (type === "image" && typeof entry.data === "string") {
-    const bytes = Buffer.byteLength(entry.data, "utf8");
+    const data = entry.data;
+    const bytes = Buffer.byteLength(data, "utf8");
     delete entry.data;
-    entry.omitted = true;
-    entry.bytes = bytes;
+    entry.source = {
+      type: "base64",
+      media_type:
+        typeof entry.mimeType === "string" && entry.mimeType.trim().length > 0
+          ? entry.mimeType
+          : "image/png",
+    };
+    if (
+      bytes <= CHAT_HISTORY_MAX_INLINE_IMAGE_DATA_BYTES &&
+      (!opts?.inlineImageBudget || opts.inlineImageBudget.remainingBytes >= bytes)
+    ) {
+      (entry.source as { data?: string }).data = data;
+      if (opts?.inlineImageBudget) {
+        opts.inlineImageBudget.remainingBytes -= bytes;
+      }
+    } else {
+      (entry.source as { omitted?: boolean; bytes?: number }).omitted = true;
+      (entry.source as { omitted?: boolean; bytes?: number }).bytes = bytes;
+    }
+    delete entry.mimeType;
     changed = true;
   }
   if (type === "audio" && entry.source && typeof entry.source === "object") {
@@ -878,8 +902,13 @@ function sanitizeChatHistoryMessage(
       changed ||= stripped.changed || res.truncated;
     }
   } else if (Array.isArray(entry.content)) {
+    const inlineImageBudget = { remainingBytes: CHAT_HISTORY_MAX_INLINE_IMAGE_DATA_BYTES };
     const updated = entry.content.map((block) =>
-      sanitizeChatHistoryContentBlock(block, { preserveExactToolPayload, maxChars }),
+      sanitizeChatHistoryContentBlock(block, {
+        preserveExactToolPayload,
+        maxChars,
+        inlineImageBudget,
+      }),
     );
     if (updated.some((item) => item.changed)) {
       entry.content = updated.map((item) => item.block);
