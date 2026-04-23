@@ -213,8 +213,27 @@ export async function buildReplyPayloads(params: {
         sentMediaUrls: messagingToolSentMediaUrls,
       })
     : dedupedPayloads;
-  // Filter out payloads already sent via pipeline or directly during tool flush.
-  const filteredPayloads = shouldDropFinalPayloads
+  // Strip media URLs from final payloads that were already delivered via the
+  // block-reply pipeline. Fixes GH #65468: when MEDIA: appears at a streaming
+  // block boundary it gets dispatched as a media-only block, and then the
+  // same media URL is carried into the final reply text — causing the
+  // attachment to be sent twice (e.g. duplicate voice notes on Telegram).
+  // This complements the existing content-key dedupe (hasSentPayload) which
+  // only matches when text+media match exactly.
+  // Normalize block-pipeline sent URLs through the same path that the final
+  // payloads have already been run through, so the subsequent comparison
+  // happens in a consistent space. Without this, a raw source URL
+  // (`/tmp/aurora-voice-<id>.ogg`) is compared against a normalized outbound
+  // URL (e.g. `/tmp/outbound/<uuid>.ogg`) and never matches — silently
+  // leaving the duplicate delivery bug in place for any deployment that
+  // rewrites media URLs during normalization. This mirrors the messaging-
+  // tool path above.
+  // Order matters: run the exact-content `hasSentPayload` / `directlySentBlockKeys`
+  // suppression BEFORE stripping block-streamed media URLs. `createBlockReplyContentKey`
+  // hashes both text and media, so any mutation of the media list before that check
+  // causes an already-sent text+media block to be re-emitted (its text without media)
+  // in the final payload path. Codex flagged this regression on PR #70441.
+  const contentSuppressedPayloads = shouldDropFinalPayloads
     ? mediaFilteredPayloads.filter((payload) => payload.isError)
     : params.blockStreamingEnabled
       ? mediaFilteredPayloads.filter(
@@ -225,6 +244,25 @@ export async function buildReplyPayloads(params: {
             (payload) => !params.directlySentBlockKeys!.has(createBlockReplyContentKey(payload)),
           )
         : mediaFilteredPayloads;
+  const blockSentMediaUrls = params.blockStreamingEnabled
+    ? await normalizeSentMediaUrlsForDedupe({
+        sentMediaUrls: params.blockReplyPipeline?.getSentMediaUrls() ?? [],
+        normalizeMediaPaths: params.normalizeMediaPaths,
+      })
+    : [];
+  // After exact-content suppression, strip any block-streamed media URLs from the
+  // remaining final payloads. This handles the mixed case where a MEDIA block was
+  // dispatched mid-stream and the same URL then leaks into a distinct final text
+  // payload: the text should still be delivered, but without the duplicate media.
+  const filteredPayloads =
+    blockSentMediaUrls.length > 0
+      ? (
+          dedupeRuntime ?? (await loadReplyPayloadsDedupeRuntime())
+        ).filterMessagingToolMediaDuplicates({
+          payloads: contentSuppressedPayloads,
+          sentMediaUrls: blockSentMediaUrls,
+        })
+      : contentSuppressedPayloads;
   const replyPayloads = suppressMessagingToolReplies ? [] : filteredPayloads;
 
   return {
