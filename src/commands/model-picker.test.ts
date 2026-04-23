@@ -554,6 +554,64 @@ describe("promptModelAllowlist", () => {
     ).toBe(false);
   });
 
+  it("clears literal-prefix entries from agents.defaults.models when the nvidia scope is deselected", async () => {
+    resolvePluginProviders.mockReturnValue([
+      { id: "nvidia", preserveLiteralProviderPrefix: true },
+    ] as never);
+    loadModelCatalog.mockResolvedValue([
+      {
+        provider: "nvidia",
+        id: "nvidia/nemotron-3-super-120b-a12b",
+        name: "NVIDIA Nemotron 3 Super 120B",
+      },
+      {
+        provider: "nvidia",
+        id: "moonshotai/kimi-k2.5",
+        name: "Kimi K2.5",
+      },
+    ]);
+
+    // User deselects every row in the nvidia scope.
+    const multiselect = vi.fn(async () => []);
+    const confirm = vi.fn(async () => true);
+    const prompter = makePrompter({ multiselect, confirm });
+
+    const config = {
+      agents: {
+        defaults: {
+          models: {
+            "nvidia/nvidia/nemotron-3-super-120b-a12b": { alias: "NVIDIA" },
+            "nvidia/moonshotai/kimi-k2.5": {},
+            "anthropic/claude-sonnet-4-6": { alias: "sonnet" },
+          },
+        },
+      },
+    } as OpenClawConfig;
+
+    const result = await promptModelAllowlist({
+      config,
+      prompter,
+      preferredProvider: "nvidia",
+    });
+
+    // scopeKeys must be in the same key space as the row values: literal for nvidia.
+    expect(result.scopeKeys).toEqual(
+      expect.arrayContaining([
+        "nvidia/nvidia/nemotron-3-super-120b-a12b",
+        "nvidia/moonshotai/kimi-k2.5",
+      ]),
+    );
+    expect(result.models).toEqual([]);
+
+    // Applying the cleared selection actually removes the literal-stored rows.
+    const next = applyModelAllowlist(config, result.models ?? [], {
+      scopeKeys: result.scopeKeys,
+    });
+    const nextModels = next.agents?.defaults?.models ?? {};
+    expect(Object.keys(nextModels)).toEqual(["anthropic/claude-sonnet-4-6"]);
+    expect(nextModels["nvidia/nvidia/nemotron-3-super-120b-a12b"]).toBeUndefined();
+  });
+
   it("scopes the initial allowlist picker to the preferred provider", async () => {
     loadModelCatalog.mockResolvedValue([
       {

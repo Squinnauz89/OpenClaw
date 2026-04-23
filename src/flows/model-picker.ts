@@ -717,16 +717,23 @@ export async function promptModelAllowlist(params: {
       ? allowedCatalog.filter((entry) => matchesPreferredProvider?.(entry.provider))
       : allowedCatalog;
 
-  const scopeKeys = allowedKeySet
-    ? allowedKeys
-    : preferredProvider
-      ? filteredCatalog.map((entry) => modelKey(entry.provider, entry.id))
-      : undefined;
-
   const literalPrefixProviders = await resolveLiteralPrefixProviderIds({
     cfg,
     env: undefined,
   });
+  // scopeKeys drives both the deselect-and-clear path in applyModelAllowlist
+  // and the supplemental-row dedupe below. Keep it in the same key space as
+  // the option values so stored literal refs (e.g. `nvidia/nvidia/...`) are
+  // correctly matched for clearing, not left orphaned.
+  const scopeKeys = allowedKeySet
+    ? allowedKeys
+    : preferredProvider
+      ? filteredCatalog.map((entry) =>
+          literalPrefixProviders.has(normalizeProviderId(entry.provider))
+            ? `${entry.provider}/${entry.id}`
+            : modelKey(entry.provider, entry.id),
+        )
+      : undefined;
   for (const entry of filteredCatalog) {
     addModelSelectOption({
       entry,
