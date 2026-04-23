@@ -127,7 +127,7 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
         }
       }
       const requestUrl = azureRoute ? azureRoute.url : `${baseUrl}/images/${operation}`;
-      const requestBody = isEdit
+      const requestBody: Record<string, unknown> = isEdit
         ? {
             model,
             prompt: req.prompt,
@@ -146,6 +146,22 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
             n: count,
             size,
           };
+      // Provider hints. Only emit a field when the caller supplied one so that
+      // existing requests stay byte-identical and backends can keep their
+      // defaults. Passed through for both public OpenAI and Azure OpenAI since
+      // the gpt-image family accepts the same keys on both surfaces.
+      if (req.quality !== undefined) {
+        requestBody.quality = req.quality;
+      }
+      if (req.outputFormat !== undefined) {
+        requestBody.output_format = req.outputFormat;
+      }
+      if (req.background !== undefined) {
+        requestBody.background = req.background;
+      }
+      if (req.moderation !== undefined) {
+        requestBody.moderation = req.moderation;
+      }
       const requestResult = await postJsonRequest({
         url: requestUrl,
         headers: jsonHeaders,

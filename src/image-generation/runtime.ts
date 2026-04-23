@@ -85,6 +85,10 @@ export async function generateImage(
         aspectRatio: sanitized.aspectRatio,
         resolution: sanitized.resolution,
         inputImages: params.inputImages,
+        quality: params.quality,
+        outputFormat: params.outputFormat,
+        background: params.background,
+        moderation: params.moderation,
       });
       if (!Array.isArray(result.images) || result.images.length === 0) {
         throw new Error("Image generation provider returned no images.");

@@ -119,6 +119,89 @@ describe("openai image generation provider", () => {
     expect(result.images).toHaveLength(1);
   });
 
+  it("forwards gpt-image-2 provider hints (quality/output_format/background/moderation) on generations", async () => {
+    mockGeneratedPngResponse();
+
+    const provider = buildOpenAIImageGenerationProvider();
+    await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2",
+      prompt: "Draft cheap preview",
+      cfg: {},
+      quality: "low",
+      outputFormat: "jpeg",
+      background: "opaque",
+      moderation: "low",
+    });
+
+    const call = postJsonRequestMock.mock.calls[0]?.[0];
+    expect(call.url).toBe("https://api.openai.com/v1/images/generations");
+    expect(call.body).toEqual({
+      model: "gpt-image-2",
+      prompt: "Draft cheap preview",
+      n: 1,
+      size: "1024x1024",
+      quality: "low",
+      output_format: "jpeg",
+      background: "opaque",
+      moderation: "low",
+    });
+  });
+
+  it("forwards gpt-image-2 provider hints through the Azure deployment route", async () => {
+    mockGeneratedPngResponse();
+
+    const provider = buildOpenAIImageGenerationProvider();
+    await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2-deployment",
+      prompt: "Azure cheap preview",
+      cfg: {
+        models: {
+          providers: {
+            openai: {
+              baseUrl: "https://my-resource.openai.azure.com",
+              models: [],
+            },
+          },
+        },
+      },
+      quality: "low",
+      outputFormat: "png",
+    });
+
+    const call = postJsonRequestMock.mock.calls[0]?.[0];
+    expect(call.url).toBe(
+      "https://my-resource.openai.azure.com/openai/deployments/gpt-image-2-deployment/images/generations?api-version=2024-12-01-preview",
+    );
+    expect(call.body).toEqual(
+      expect.objectContaining({
+        quality: "low",
+        output_format: "png",
+      }),
+    );
+    expect(call.body).not.toHaveProperty("background");
+    expect(call.body).not.toHaveProperty("moderation");
+  });
+
+  it("omits provider-hint fields entirely when the caller does not supply them", async () => {
+    mockGeneratedPngResponse();
+
+    const provider = buildOpenAIImageGenerationProvider();
+    await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2",
+      prompt: "No hints",
+      cfg: {},
+    });
+
+    const call = postJsonRequestMock.mock.calls[0]?.[0];
+    expect(call.body).not.toHaveProperty("quality");
+    expect(call.body).not.toHaveProperty("output_format");
+    expect(call.body).not.toHaveProperty("background");
+    expect(call.body).not.toHaveProperty("moderation");
+  });
+
   it("allows loopback image requests for the synthetic mock-openai provider", async () => {
     mockGeneratedPngResponse();
 
@@ -404,5 +487,59 @@ describe("openai image generation provider", () => {
       }),
     );
     expect(result.images).toHaveLength(1);
+  });
+
+  it("forwards gpt-image-2 provider hints on edits (public OpenAI and Azure)", async () => {
+    const provider = buildOpenAIImageGenerationProvider();
+
+    // Public OpenAI edits path
+    mockGeneratedPngResponse();
+    await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2",
+      prompt: "Edit with hints",
+      cfg: {},
+      inputImages: [{ buffer: Buffer.from("png-bytes"), mimeType: "image/png", fileName: "r.png" }],
+      quality: "high",
+      outputFormat: "jpeg",
+      background: "auto",
+      moderation: "auto",
+    });
+    let call = postJsonRequestMock.mock.calls.at(-1)?.[0];
+    expect(call.url).toBe("https://api.openai.com/v1/images/edits");
+    expect(call.body).toEqual(
+      expect.objectContaining({
+        quality: "high",
+        output_format: "jpeg",
+        background: "auto",
+        moderation: "auto",
+      }),
+    );
+
+    // Azure edits path
+    mockGeneratedPngResponse();
+    await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2-deployment",
+      prompt: "Azure edit with hints",
+      cfg: {
+        models: {
+          providers: {
+            openai: {
+              baseUrl: "https://my-resource.openai.azure.com",
+              models: [],
+            },
+          },
+        },
+      },
+      inputImages: [{ buffer: Buffer.from("png-bytes"), mimeType: "image/png", fileName: "r.png" }],
+      quality: "low",
+    });
+    call = postJsonRequestMock.mock.calls.at(-1)?.[0];
+    expect(call.url).toBe(
+      "https://my-resource.openai.azure.com/openai/deployments/gpt-image-2-deployment/images/edits?api-version=2024-12-01-preview",
+    );
+    expect(call.body).toEqual(expect.objectContaining({ quality: "low" }));
+    expect(call.body).not.toHaveProperty("output_format");
   });
 });

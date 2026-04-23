@@ -12,6 +12,33 @@ export type GeneratedImageAsset = {
 
 export type ImageGenerationResolution = "1K" | "2K" | "4K";
 
+/**
+ * Render quality hint. `"low"` trades fidelity for speed and cost; `"auto"`
+ * lets the provider decide. Provider hint: backends that do not recognise
+ * the value should ignore it.
+ */
+export type ImageGenerationQuality = "low" | "medium" | "high" | "auto";
+
+/**
+ * Encoding for the returned image bytes. Provider hint: backends that do not
+ * recognise the value should ignore it. Note that Azure OpenAI currently only
+ * accepts `png` and `jpeg`.
+ */
+export type ImageGenerationOutputFormat = "png" | "jpeg" | "webp";
+
+/**
+ * Background handling hint. Provider hint: backends that do not recognise the
+ * value should ignore it. Not every model supports every value (for example
+ * `"transparent"` is rejected by some gpt-image variants).
+ */
+export type ImageGenerationBackground = "opaque" | "auto" | "transparent";
+
+/**
+ * Provider-side moderation strictness hint. Provider hint: backends that do
+ * not recognise the value should ignore it.
+ */
+export type ImageGenerationModeration = "auto" | "low";
+
 export type ImageGenerationIgnoredOverrideKey = "size" | "aspectRatio" | "resolution";
 
 export type ImageGenerationIgnoredOverride = {
@@ -44,6 +71,27 @@ export type ImageGenerationRequest = {
   aspectRatio?: string;
   resolution?: ImageGenerationResolution;
   inputImages?: ImageGenerationSourceImage[];
+  /**
+   * Provider hint: render quality. Passed through verbatim when the backend
+   * supports it (currently OpenAI / Azure OpenAI gpt-image family). Ignored
+   * by providers that do not recognise it.
+   */
+  quality?: ImageGenerationQuality;
+  /**
+   * Provider hint: requested output encoding. Passed through verbatim when the
+   * backend supports it. Ignored by providers that do not recognise it.
+   */
+  outputFormat?: ImageGenerationOutputFormat;
+  /**
+   * Provider hint: background handling. Passed through verbatim when the
+   * backend supports it. Ignored by providers that do not recognise it.
+   */
+  background?: ImageGenerationBackground;
+  /**
+   * Provider hint: moderation strictness. Passed through verbatim when the
+   * backend supports it. Ignored by providers that do not recognise it.
+   */
+  moderation?: ImageGenerationModeration;
 };
 
 export type ImageGenerationResult = {
