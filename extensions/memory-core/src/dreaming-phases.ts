@@ -1684,7 +1684,6 @@ export async function runDreamingSweepPhases(params: {
       const lightSessionKey = buildNarrativeSessionKey({
         workspaceDir: params.workspaceDir,
         phase: "light",
-        nowMs: sweepNowMs,
       });
       await deleteNarrativeSessionBestEffort(params.subagent, lightSessionKey);
     }
@@ -1708,7 +1707,6 @@ export async function runDreamingSweepPhases(params: {
       const remSessionKey = buildNarrativeSessionKey({
         workspaceDir: params.workspaceDir,
         phase: "rem",
-        nowMs: sweepNowMs,
       });
       await deleteNarrativeSessionBestEffort(params.subagent, remSessionKey);
     }
