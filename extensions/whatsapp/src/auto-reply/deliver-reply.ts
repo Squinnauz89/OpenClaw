@@ -12,7 +12,6 @@ import {
   looksLikePdfArchiveCandidate,
   maybeShoarchiveOutboundPdf,
 } from "openclaw/plugin-sdk/shoarchive";
-import { normalizeLowercaseStringOrEmpty } from "openclaw/plugin-sdk/text-runtime";
 import { loadWebMedia } from "../media.js";
 import { buildQuotedMessageOptions, lookupInboundMessageMeta } from "../quoted-message.js";
 import { newConnectionId } from "../reconnect.js";
