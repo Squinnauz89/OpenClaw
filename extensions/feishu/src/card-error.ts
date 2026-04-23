@@ -73,8 +73,16 @@ export function parseCardKitError(raw: unknown): CardKitApiErrorData | null {
   if (parsed) {
     return {
       code: numField(parsed, "code"),
-      errCode: numField(parsed, "data", "code"),
-      msg: strField(parsed, "data", "msg") || strField(parsed, "msg") || undefined,
+      errCode:
+        numField(parsed, "data", "code") ??
+        numField(parsed, "data", "ErrCode") ??
+        numField(parsed, "ErrCode"),
+      msg:
+        strField(parsed, "data", "msg") ||
+        strField(parsed, "data", "ErrMsg") ||
+        strField(parsed, "msg") ||
+        strField(parsed, "ErrMsg") ||
+        undefined,
     };
   }
 
