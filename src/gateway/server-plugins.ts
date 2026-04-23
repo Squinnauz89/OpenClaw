@@ -248,6 +248,36 @@ function canClientUseModelOverride(client: GatewayRequestOptions["client"]): boo
   return hasAdminScope(client) || client?.internal?.allowModelOverride === true;
 }
 
+const MEMORY_CORE_PLUGIN_ID = "memory-core";
+const DREAMING_NARRATIVE_SESSION_KEY_PREFIX = "dreaming-narrative-";
+
+function getCanonicalSessionKeySegment(sessionKey: string): string {
+  const firstSeparator = sessionKey.indexOf(":");
+  if (firstSeparator < 0) {
+    return sessionKey;
+  }
+  const secondSeparator = sessionKey.indexOf(":", firstSeparator + 1);
+  if (secondSeparator < 0) {
+    return sessionKey;
+  }
+  // Store keys are namespaced as agent:<id>:<session>; the transient session
+  // marker lives in the canonical session segment.
+  return sessionKey.slice(secondSeparator + 1);
+}
+
+function canUseMemoryCoreDreamingCleanupScope(params: {
+  pluginId?: string;
+  sessionKey: string;
+  deleteTranscript: boolean;
+}): boolean {
+  if (params.pluginId !== MEMORY_CORE_PLUGIN_ID || !params.deleteTranscript) {
+    return false;
+  }
+  return getCanonicalSessionKeySegment(params.sessionKey).startsWith(
+    DREAMING_NARRATIVE_SESSION_KEY_PREFIX,
+  );
+}
+
 async function dispatchGatewayMethod<T>(
   method: string,
   params: Record<string, unknown>,
@@ -376,10 +406,25 @@ export function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
       return getSessionMessages(params);
     },
     async deleteSession(params) {
-      await dispatchGatewayMethod("sessions.delete", {
-        key: params.sessionKey,
-        deleteTranscript: params.deleteTranscript ?? true,
-      });
+      const scope = getPluginRuntimeGatewayRequestScope();
+      const deleteTranscript = params.deleteTranscript ?? true;
+      const syntheticScopes = canUseMemoryCoreDreamingCleanupScope({
+        pluginId: scope?.pluginId,
+        sessionKey: params.sessionKey,
+        deleteTranscript,
+      })
+        ? [ADMIN_SCOPE]
+        : undefined;
+      await dispatchGatewayMethod(
+        "sessions.delete",
+        {
+          key: params.sessionKey,
+          deleteTranscript,
+        },
+        {
+          syntheticScopes,
+        },
+      );
     },
   };
 }
