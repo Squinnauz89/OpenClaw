@@ -129,6 +129,8 @@ async function sendOutboundText(params: {
   threadId?: string | number | null;
   /** Explicit reply-in-thread flag; overrides auto-detection */
   replyInThread?: boolean;
+  /** Skip card rendering and send plain text directly */
+  forcePlainText?: boolean;
   accountId?: string;
 }) {
   const { cfg, to, text, accountId, replyToMessageId, threadId } = params;
@@ -145,8 +147,9 @@ async function sendOutboundText(params: {
 
   const account = resolveFeishuAccount({ cfg, accountId });
   const renderMode = account.config?.renderMode ?? "auto";
+  const shouldRenderCard = !params.forcePlainText && (renderMode === "card" || (renderMode === "auto" && shouldUseCard(text)));
 
-  if (renderMode === "card" || (renderMode === "auto" && shouldUseCard(text))) {
+  if (shouldRenderCard) {
     try {
       return await sendMarkdownCardFeishu({ cfg, to, text, accountId, replyToMessageId });
     } catch (err) {
@@ -245,6 +248,7 @@ export const feishuOutbound: ChannelOutboundAdapter = {
         replyToMessageId,
         threadId,
         replyInThread: threadId != null && !replyToId,
+        forcePlainText: true,
       });
     },
     sendMedia: async ({
