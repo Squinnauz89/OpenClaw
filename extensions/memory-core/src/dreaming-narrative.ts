@@ -122,7 +122,7 @@ function isTransientBackgroundGatewayError(err: unknown): boolean {
   if (!(err instanceof Error)) {
     return false;
   }
-  const code = String(extractErrorCode(err) ?? "").toLowerCase();
+  const code = (extractErrorCode(err) ?? "").toLowerCase();
   const name = err.name.toLowerCase();
   const message = err.message.toLowerCase();
   return (
