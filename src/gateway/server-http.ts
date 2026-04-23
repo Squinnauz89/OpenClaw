@@ -12,6 +12,7 @@ import { A2UI_PATH, CANVAS_WS_PATH, handleA2uiHttpRequest } from "../canvas-host
 import type { CanvasHostHandler } from "../canvas-host/server.js";
 import { resolveBundledChannelGatewayAuthBypassPaths } from "../channels/plugins/gateway-auth-bypass.js";
 import { loadConfig } from "../config/config.js";
+import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveHookExternalContentSource as resolveHookExternalContentSourceFromSession } from "../security/external-content.js";
@@ -136,7 +137,11 @@ function getToolsInvokeHttpModule() {
 }
 
 type HookDispatchers = {
-  dispatchWakeHook: (value: { text: string; mode: "now" | "next-heartbeat" }) => void;
+  dispatchWakeHook: (value: {
+    text: string;
+    mode: "now" | "next-heartbeat";
+    sessionKey?: string;
+  }) => void;
   dispatchAgentHook: (value: HookAgentDispatchPayload) => string;
 };
 
@@ -647,7 +652,23 @@ export function createHooksRequestHandler(
         sendJson(res, 400, { ok: false, error: normalized.error });
         return true;
       }
-      dispatchWakeHook(normalized.value);
+      let normalizedWakeSessionKey: string | undefined;
+      if (normalized.value.sessionKey) {
+        const wakeSessionKey = resolveHookSessionKey({
+          hooksConfig,
+          source: "request",
+          sessionKey: normalized.value.sessionKey,
+        });
+        if (!wakeSessionKey.ok) {
+          sendJson(res, 400, { ok: false, error: wakeSessionKey.error });
+          return true;
+        }
+        normalizedWakeSessionKey = wakeSessionKey.value;
+      }
+      dispatchWakeHook({
+        ...normalized.value,
+        sessionKey: normalizedWakeSessionKey,
+      });
       sendJson(res, 200, { ok: true, mode: normalized.value.mode });
       return true;
     }
@@ -739,9 +760,61 @@ export function createHooksRequestHandler(
             return true;
           }
           if (mapped.action.kind === "wake") {
+            if (!isHookAgentAllowed(hooksConfig, mapped.action.agentId)) {
+              sendJson(res, 400, { ok: false, error: getHookAgentPolicyError() });
+              return true;
+            }
+            const targetAgentId = resolveHookTargetAgentId(hooksConfig, mapped.action.agentId);
+            let normalizedWakeSessionKey: string | undefined;
+            if (mapped.action.sessionKey) {
+              const wakeSessionKey = resolveHookSessionKey({
+                hooksConfig,
+                source:
+                  mapped.action.sessionKeySource === "static"
+                    ? "mapping-static"
+                    : "mapping-templated",
+                sessionKey: mapped.action.sessionKey,
+              });
+              if (!wakeSessionKey.ok) {
+                sendJson(res, 400, { ok: false, error: wakeSessionKey.error });
+                return true;
+              }
+              normalizedWakeSessionKey = normalizeHookDispatchSessionKey({
+                sessionKey: wakeSessionKey.value,
+                targetAgentId,
+              });
+              const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
+              if (
+                allowedPrefixes &&
+                !isSessionKeyAllowedByPrefix(normalizedWakeSessionKey, allowedPrefixes)
+              ) {
+                sendJson(res, 400, {
+                  ok: false,
+                  error: getHookSessionKeyPrefixError(allowedPrefixes),
+                });
+                return true;
+              }
+            } else if (targetAgentId) {
+              normalizedWakeSessionKey = normalizeHookDispatchSessionKey({
+                sessionKey: resolveMainSessionKeyFromConfig(),
+                targetAgentId,
+              });
+              const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
+              if (
+                allowedPrefixes &&
+                !isSessionKeyAllowedByPrefix(normalizedWakeSessionKey, allowedPrefixes)
+              ) {
+                sendJson(res, 400, {
+                  ok: false,
+                  error: getHookSessionKeyPrefixError(allowedPrefixes),
+                });
+                return true;
+              }
+            }
             dispatchWakeHook({
               text: mapped.action.text,
               mode: mapped.action.mode,
+              sessionKey: normalizedWakeSessionKey,
             });
             sendJson(res, 200, { ok: true, mode: mapped.action.mode });
             return true;
