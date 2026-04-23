@@ -115,6 +115,34 @@ function isRequestScopedSubagentRuntimeError(err: unknown): boolean {
   );
 }
 
+function isTransientBackgroundGatewayError(err: unknown): boolean {
+  if (isRequestScopedSubagentRuntimeError(err)) {
+    return true;
+  }
+  if (!(err instanceof Error)) {
+    return false;
+  }
+  const code = String(extractErrorCode(err) ?? "").toLowerCase();
+  const name = err.name.toLowerCase();
+  const message = err.message.toLowerCase();
+  return (
+    code.includes("timeout") ||
+    code.includes("timed_out") ||
+    code.includes("network") ||
+    code.includes("econn") ||
+    code.includes("fetch") ||
+    name.includes("timeout") ||
+    name.includes("network") ||
+    name.includes("abort") ||
+    message.includes("timed out") ||
+    message.includes("timeout") ||
+    message.includes("network") ||
+    message.includes("fetch failed") ||
+    message.includes("socket hang up") ||
+    message.includes("econn")
+  );
+}
+
 function formatFallbackWriteFailure(err: unknown): string {
   const code = extractErrorCode(err);
   const name = readErrorName(err);
@@ -178,6 +206,9 @@ async function startNarrativeRunOrFallback(params: {
         );
         return backgroundRun;
       } catch (backgroundErr) {
+        if (!isTransientBackgroundGatewayError(backgroundErr)) {
+          throw backgroundErr;
+        }
         params.logger.warn(
           `memory-core: background gateway runtime failed for ${params.data.phase} phase: ${formatErrorMessage(backgroundErr)}`,
         );
