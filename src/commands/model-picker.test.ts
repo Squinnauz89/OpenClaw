@@ -326,6 +326,188 @@ describe("promptDefaultModel", () => {
       expect.arrayContaining([expect.objectContaining({ value: "legacy-entry" })]),
     );
   });
+
+  it("surfaces NVIDIA provider model-picker contributions", async () => {
+    loadModelCatalog.mockResolvedValue([
+      {
+        provider: "openai",
+        id: "gpt-5.4",
+        name: "GPT-5.4",
+      },
+    ]);
+    providerModelPickerContributionRuntime.enabled = true;
+    providerModelPickerContributionRuntime.resolve.mockReturnValue([
+      {
+        id: "provider:model-picker:provider-plugin:nvidia:api-key",
+        kind: "provider",
+        surface: "model-picker",
+        option: {
+          value: "provider-plugin:nvidia:api-key",
+          label: "NVIDIA (custom)",
+          hint: "Use NVIDIA-hosted open models",
+        },
+      },
+    ] as never);
+
+    const select = vi.fn(async (params) => {
+      const nvidia = params.options.find(
+        (opt: { value: string }) => opt.value === "provider-plugin:nvidia:api-key",
+      );
+      return (nvidia?.value ?? "") as never;
+    });
+    const prompter = makePrompter({ select });
+
+    await promptDefaultModel({
+      config: { agents: { defaults: {} } } as OpenClawConfig,
+      prompter,
+      allowKeep: false,
+      includeManual: false,
+      includeProviderPluginSetups: true,
+      ignoreAllowlist: true,
+      agentDir: "/tmp/openclaw-agent",
+      runtime: {} as never,
+    });
+
+    expect(select.mock.calls[0]?.[0]?.options).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          value: "provider-plugin:nvidia:api-key",
+          label: "NVIDIA (custom)",
+        }),
+      ]),
+    );
+  });
+
+  describe("preserveLiteralProviderPrefix", () => {
+    beforeEach(() => {
+      resolvePluginProviders.mockReturnValue([
+        { id: "nvidia", preserveLiteralProviderPrefix: true },
+        { id: "openrouter" },
+      ] as never);
+    });
+
+    it("displays the literal <provider>/<id> composition for nvidia catalog rows and surfaces a resolves-to hint on the configured row", async () => {
+      loadModelCatalog.mockResolvedValue([
+        {
+          provider: "nvidia",
+          id: "nvidia/nemotron-3-super-120b-a12b",
+          name: "NVIDIA Nemotron 3 Super 120B",
+        },
+        {
+          provider: "nvidia",
+          id: "moonshotai/kimi-k2.5",
+          name: "Kimi K2.5",
+        },
+        {
+          provider: "openrouter",
+          id: "auto",
+          name: "OpenRouter Auto",
+        },
+      ]);
+
+      const select = vi.fn(async (params) => params.initialValue as never);
+      const prompter = makePrompter({ select });
+
+      await promptDefaultModel({
+        config: {
+          agents: {
+            defaults: { model: { primary: "nvidia/nvidia/nemotron-3-super-120b-a12b" } },
+          },
+        } as OpenClawConfig,
+        prompter,
+        allowKeep: true,
+        includeManual: false,
+        ignoreAllowlist: true,
+      });
+
+      const options = select.mock.calls[0]?.[0]?.options ?? [];
+      const nvidiaRow = options.find(
+        (opt: { value: string }) => opt.value === "nvidia/nvidia/nemotron-3-super-120b-a12b",
+      );
+      expect(nvidiaRow).toBeDefined();
+      expect(nvidiaRow?.label).toBe("nvidia/nvidia/nemotron-3-super-120b-a12b");
+
+      // Sibling vendor-namespaced rows are unaffected.
+      expect(
+        options.some((opt: { value: string }) => opt.value === "nvidia/moonshotai/kimi-k2.5"),
+      ).toBe(true);
+
+      // Keep current row reflects the literal stored value, hint shows the canonical key.
+      const keep = options.find((opt: { value: string }) => opt.value === "__keep__");
+      expect(keep?.label).toContain("nvidia/nvidia/nemotron-3-super-120b-a12b");
+      expect(keep?.hint).toBe("resolves to nvidia/nemotron-3-super-120b-a12b");
+    });
+
+    it("preselects the configured nvidia row in allowKeep:false flows by aligning initialValue with the literal option value", async () => {
+      loadModelCatalog.mockResolvedValue([
+        {
+          provider: "nvidia",
+          id: "nvidia/nemotron-3-super-120b-a12b",
+          name: "NVIDIA Nemotron 3 Super 120B",
+        },
+        {
+          provider: "nvidia",
+          id: "moonshotai/kimi-k2.5",
+          name: "Kimi K2.5",
+        },
+      ]);
+
+      const select = vi.fn(async (params) => params.initialValue as never);
+      const prompter = makePrompter({ select });
+
+      await promptDefaultModel({
+        config: {
+          agents: {
+            defaults: { model: { primary: "nvidia/nvidia/nemotron-3-super-120b-a12b" } },
+          },
+        } as OpenClawConfig,
+        prompter,
+        allowKeep: false,
+        includeManual: false,
+        ignoreAllowlist: true,
+      });
+
+      const call = select.mock.calls[0]?.[0];
+      expect(call?.initialValue).toBe("nvidia/nvidia/nemotron-3-super-120b-a12b");
+      expect(
+        (call?.options ?? []).some((opt: { value: string }) => opt.value === call?.initialValue),
+      ).toBe(true);
+    });
+
+    it("leaves canonical-key providers like openrouter unchanged", async () => {
+      loadModelCatalog.mockResolvedValue([
+        {
+          provider: "openrouter",
+          id: "anthropic/claude-sonnet-4-6",
+          name: "Claude Sonnet 4.6",
+        },
+      ]);
+
+      const select = vi.fn(async (params) => params.initialValue as never);
+      const prompter = makePrompter({ select });
+
+      await promptDefaultModel({
+        config: { agents: { defaults: {} } } as OpenClawConfig,
+        prompter,
+        allowKeep: false,
+        includeManual: false,
+        ignoreAllowlist: true,
+      });
+
+      const options = select.mock.calls[0]?.[0]?.options ?? [];
+      expect(
+        options.some(
+          (opt: { value: string }) => opt.value === "openrouter/anthropic/claude-sonnet-4-6",
+        ),
+      ).toBe(true);
+      expect(
+        options.some(
+          (opt: { value: string }) =>
+            opt.value === "openrouter/openrouter/anthropic/claude-sonnet-4-6",
+        ),
+      ).toBe(false);
+    });
+  });
 });
 
 describe("promptModelAllowlist", () => {
@@ -363,6 +545,107 @@ describe("promptModelAllowlist", () => {
       "anthropic/claude-opus-4-6",
     ]);
     expect(result.scopeKeys).toEqual(["anthropic/claude-opus-4-6"]);
+  });
+
+  it("does not duplicate nvidia literal-prefix rows when the configured allowlist already lists them verbatim", async () => {
+    resolvePluginProviders.mockReturnValue([
+      { id: "nvidia", preserveLiteralProviderPrefix: true },
+    ] as never);
+    loadModelCatalog.mockResolvedValue([
+      {
+        provider: "nvidia",
+        id: "nvidia/nemotron-3-super-120b-a12b",
+        name: "NVIDIA Nemotron 3 Super 120B",
+      },
+      {
+        provider: "nvidia",
+        id: "moonshotai/kimi-k2.5",
+        name: "Kimi K2.5",
+      },
+    ]);
+
+    const multiselect = createSelectAllMultiselect();
+    const prompter = makePrompter({ multiselect });
+    const config = {
+      agents: {
+        defaults: {
+          models: {
+            "nvidia/nvidia/nemotron-3-super-120b-a12b": { alias: "NVIDIA" },
+          },
+        },
+      },
+    } as OpenClawConfig;
+
+    await promptModelAllowlist({ config, prompter });
+
+    const options = multiselect.mock.calls[0]?.[0]?.options ?? [];
+    const nvidiaRows = options.filter(
+      (opt: { value: string }) => opt.value === "nvidia/nvidia/nemotron-3-super-120b-a12b",
+    );
+    expect(nvidiaRows).toHaveLength(1);
+
+    // No leftover deduped/canonical "(not in catalog)" twin for the same model.
+    expect(
+      options.some((opt: { value: string }) => opt.value === "nvidia/nemotron-3-super-120b-a12b"),
+    ).toBe(false);
+  });
+
+  it("clears literal-prefix entries from agents.defaults.models when the nvidia scope is deselected", async () => {
+    resolvePluginProviders.mockReturnValue([
+      { id: "nvidia", preserveLiteralProviderPrefix: true },
+    ] as never);
+    loadModelCatalog.mockResolvedValue([
+      {
+        provider: "nvidia",
+        id: "nvidia/nemotron-3-super-120b-a12b",
+        name: "NVIDIA Nemotron 3 Super 120B",
+      },
+      {
+        provider: "nvidia",
+        id: "moonshotai/kimi-k2.5",
+        name: "Kimi K2.5",
+      },
+    ]);
+
+    // User deselects every row in the nvidia scope.
+    const multiselect = vi.fn(async () => []);
+    const confirm = vi.fn(async () => true);
+    const prompter = makePrompter({ multiselect, confirm });
+
+    const config = {
+      agents: {
+        defaults: {
+          models: {
+            "nvidia/nvidia/nemotron-3-super-120b-a12b": { alias: "NVIDIA" },
+            "nvidia/moonshotai/kimi-k2.5": {},
+            "anthropic/claude-sonnet-4-6": { alias: "sonnet" },
+          },
+        },
+      },
+    } as OpenClawConfig;
+
+    const result = await promptModelAllowlist({
+      config,
+      prompter,
+      preferredProvider: "nvidia",
+    });
+
+    // scopeKeys must be in the same key space as the row values: literal for nvidia.
+    expect(result.scopeKeys).toEqual(
+      expect.arrayContaining([
+        "nvidia/nvidia/nemotron-3-super-120b-a12b",
+        "nvidia/moonshotai/kimi-k2.5",
+      ]),
+    );
+    expect(result.models).toEqual([]);
+
+    // Applying the cleared selection actually removes the literal-stored rows.
+    const next = applyModelAllowlist(config, result.models ?? [], {
+      scopeKeys: result.scopeKeys,
+    });
+    const nextModels = next.agents?.defaults?.models ?? {};
+    expect(Object.keys(nextModels)).toEqual(["anthropic/claude-sonnet-4-6"]);
+    expect(nextModels["nvidia/nvidia/nemotron-3-super-120b-a12b"]).toBeUndefined();
   });
 
   it("scopes the initial allowlist picker to the preferred provider", async () => {

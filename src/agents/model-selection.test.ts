@@ -22,7 +22,6 @@ import {
   resolveThinkingDefault,
   resolveModelRefFromString,
 } from "./model-selection.js";
-
 const EXPLICIT_ALLOWLIST_CONFIG = {
   agents: {
     defaults: {
@@ -181,8 +180,18 @@ describe("model-selection", () => {
   });
 
   describe("modelKey", () => {
-    it("keeps canonical OpenRouter native ids without duplicating the provider", () => {
+    it("dedupes when the model id already starts with the provider prefix", () => {
       expect(modelKey("openrouter", "openrouter/hunter-alpha")).toBe("openrouter/hunter-alpha");
+      expect(modelKey("arcee", "arcee/trinity-large-thinking")).toBe(
+        "arcee/trinity-large-thinking",
+      );
+      expect(modelKey("nvidia", "nvidia/nemotron-3-super-120b-a12b")).toBe(
+        "nvidia/nemotron-3-super-120b-a12b",
+      );
+    });
+
+    it("prepends the provider for unrelated maker-prefixed ids", () => {
+      expect(modelKey("nvidia", "moonshotai/kimi-k2.5")).toBe("nvidia/moonshotai/kimi-k2.5");
     });
   });
 
@@ -215,6 +224,12 @@ describe("model-selection", () => {
         variants: ["nvidia/moonshotai/kimi-k2.5"],
         defaultProvider: "anthropic",
         expected: { provider: "nvidia", model: "moonshotai/kimi-k2.5" },
+      },
+      {
+        name: "preserves three-segment refs where the maker equals the provider",
+        variants: ["nvidia/nvidia/nemotron-3-super-120b-a12b"],
+        defaultProvider: "anthropic",
+        expected: { provider: "nvidia", model: "nvidia/nemotron-3-super-120b-a12b" },
       },
       {
         name: "normalizes anthropic shorthand aliases",

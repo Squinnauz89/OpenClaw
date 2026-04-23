@@ -37,6 +37,12 @@ describe("openrouter provider hooks", () => {
     ).toBe("native");
   });
 
+  it("does not opt out of provider-prefix dedupe (openrouter/openrouter/… collapses via the default)", async () => {
+    const provider = await registerSingleProviderPlugin(openrouterPlugin);
+
+    expect(provider.preserveLiteralProviderPrefix).toBeUndefined();
+  });
+
   it("canonicalizes stale OpenRouter /v1 config and runtime metadata", async () => {
     const provider = await registerSingleProviderPlugin(openrouterPlugin);
 

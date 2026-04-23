@@ -128,6 +128,43 @@ function resolveModelRouteHint(provider: string): string | undefined {
   return undefined;
 }
 
+async function resolveLiteralPrefixProviderIds(params: {
+  cfg: OpenClawConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): Promise<Set<string>> {
+  const { resolvePluginProviders } = await loadResolvedModelPickerRuntime();
+  // Display-only metadata read. Do not activate plugins, do not poison the
+  // shared registry cache, and refuse untrusted workspace plugins — this path
+  // runs on every picker invocation, so it must not widen the plugin-load
+  // surface beyond what the rest of the picker already gates on user intent.
+  const providers = resolvePluginProviders({
+    config: params.cfg,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+    activate: false,
+    cache: false,
+    includeUntrustedWorkspacePlugins: false,
+  });
+  const ids = new Set<string>();
+  for (const provider of providers) {
+    if (!provider.preserveLiteralProviderPrefix) {
+      continue;
+    }
+    const id = normalizeProviderId(provider.id);
+    if (id) {
+      ids.add(id);
+    }
+    for (const alias of provider.aliases ?? []) {
+      const aliasId = normalizeProviderId(alias);
+      if (aliasId) {
+        ids.add(aliasId);
+      }
+    }
+  }
+  return ids;
+}
+
 function addModelSelectOption(params: {
   entry: {
     provider: string;
@@ -140,11 +177,15 @@ function addModelSelectOption(params: {
   seen: Set<string>;
   aliasIndex: ReturnType<typeof buildModelAliasIndex>;
   hasAuth: (provider: string) => boolean;
+  literalPrefixProviders: Set<string>;
 }) {
   const key = modelKey(params.entry.provider, params.entry.id);
   if (params.seen.has(key) || HIDDEN_ROUTER_MODELS.has(key)) {
     return;
   }
+  const display = params.literalPrefixProviders.has(normalizeProviderId(params.entry.provider))
+    ? `${params.entry.provider}/${params.entry.id}`
+    : key;
   const hints: string[] = [];
   if (params.entry.name && params.entry.name !== params.entry.id) {
     hints.push(params.entry.name);
@@ -167,11 +208,17 @@ function addModelSelectOption(params: {
     hints.push("auth missing");
   }
   params.options.push({
-    value: key,
-    label: key,
+    value: display,
+    label: display,
     hint: hints.length > 0 ? hints.join(" · ") : undefined,
   });
   params.seen.add(key);
+  // Supplemental-row loops in promptModelAllowlist dedupe raw config strings
+  // against `seen`. Record the literal form too so a stored
+  // `nvidia/nvidia/nemotron-...` ref is recognized as already-added.
+  if (display !== key) {
+    params.seen.add(display);
+  }
 }
 
 function createPreferredProviderMatcher(params: {
@@ -510,9 +557,21 @@ export async function promptDefaultModel(
     );
   }
 
+  const literalPrefixProviders = await resolveLiteralPrefixProviderIds({
+    cfg,
+    workspaceDir: params.workspaceDir,
+    env: params.env,
+  });
   const seen = new Set<string>();
   for (const entry of filteredModels) {
-    addModelSelectOption({ entry, options, seen, aliasIndex, hasAuth });
+    addModelSelectOption({
+      entry,
+      options,
+      seen,
+      aliasIndex,
+      hasAuth,
+      literalPrefixProviders,
+    });
   }
   if (configuredKey && !seen.has(configuredKey)) {
     options.push({
@@ -522,7 +581,19 @@ export async function promptDefaultModel(
     });
   }
 
-  let initialValue: string | undefined = allowKeep ? KEEP_VALUE : configuredKey || undefined;
+  // initialValue must match an option's `value` for the picker to preselect
+  // the configured row. When the resolved provider opts into literal-prefix
+  // display, catalog rows use the literal `<provider>/<entry.id>` composition,
+  // so the canonical `configuredKey` no longer matches. Fall back to the
+  // literal form for those providers (matters most in `allowKeep: false` flows
+  // like NVIDIA's onboarding, where Enter would otherwise select the first
+  // catalog row instead of the configured default).
+  const configuredInitialValue = literalPrefixProviders.has(normalizeProviderId(resolved.provider))
+    ? `${resolved.provider}/${resolved.model}`
+    : configuredKey;
+  let initialValue: string | undefined = allowKeep
+    ? KEEP_VALUE
+    : configuredInitialValue || undefined;
   if (
     allowKeep &&
     hasPreferredProvider &&
@@ -658,14 +729,32 @@ export async function promptModelAllowlist(params: {
       ? allowedCatalog.filter((entry) => matchesPreferredProvider?.(entry.provider))
       : allowedCatalog;
 
+  const literalPrefixProviders = await resolveLiteralPrefixProviderIds({
+    cfg,
+    env: undefined,
+  });
+  // scopeKeys drives both the deselect-and-clear path in applyModelAllowlist
+  // and the supplemental-row dedupe below. Keep it in the same key space as
+  // the option values so stored literal refs (e.g. `nvidia/nvidia/...`) are
+  // correctly matched for clearing, not left orphaned.
   const scopeKeys = allowedKeySet
     ? allowedKeys
     : preferredProvider
-      ? filteredCatalog.map((entry) => modelKey(entry.provider, entry.id))
+      ? filteredCatalog.map((entry) =>
+          literalPrefixProviders.has(normalizeProviderId(entry.provider))
+            ? `${entry.provider}/${entry.id}`
+            : modelKey(entry.provider, entry.id),
+        )
       : undefined;
-
   for (const entry of filteredCatalog) {
-    addModelSelectOption({ entry, options, seen, aliasIndex, hasAuth });
+    addModelSelectOption({
+      entry,
+      options,
+      seen,
+      aliasIndex,
+      hasAuth,
+      literalPrefixProviders,
+    });
   }
 
   const supplementalKeys = allowedKeySet ? allowedKeys : existingKeys;
