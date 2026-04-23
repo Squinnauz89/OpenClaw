@@ -79,6 +79,43 @@ describe("Codex app-server approval bridge", () => {
     );
   });
 
+  it("sanitizes command previews before forwarding approval text and events", async () => {
+    const params = createParams();
+    mockCallGatewayTool
+      .mockResolvedValueOnce({ id: "plugin:approval-1b", status: "accepted" })
+      .mockResolvedValueOnce({ id: "plugin:approval-1b", decision: "allow-once" });
+
+    await handleCodexAppServerApprovalRequest({
+      method: "item/commandExecution/requestApproval",
+      requestParams: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "cmd-2",
+        command: ["pnpm", "test\n--watch", "\u001b[31mextensions/codex/src/app-server\u001b[0m"],
+      },
+      paramsForRun: params,
+      threadId: "thread-1",
+      turnId: "turn-1",
+    });
+
+    const [, , requestPayload] = mockCallGatewayTool.mock.calls[0] ?? [];
+    expect(requestPayload).toEqual(
+      expect.objectContaining({
+        description:
+          "Command: pnpm test --watch extensions/codex/src/app-server\nSession: agent:main:session-1",
+      }),
+    );
+    expect(params.onAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stream: "approval",
+        data: expect.objectContaining({
+          status: "pending",
+          command: "pnpm test --watch extensions/codex/src/app-server",
+        }),
+      }),
+    );
+  });
+
   it("fails closed when no approval route is available", async () => {
     const params = createParams();
     mockCallGatewayTool.mockResolvedValueOnce({
@@ -105,6 +142,43 @@ describe("Codex app-server approval bridge", () => {
       expect.objectContaining({
         stream: "approval",
         data: expect.objectContaining({ status: "unavailable", reason: "needs write access" }),
+      }),
+    );
+  });
+
+  it("sanitizes reason previews before forwarding approval text and events", async () => {
+    const params = createParams();
+    mockCallGatewayTool.mockResolvedValueOnce({
+      id: "plugin:approval-2b",
+      decision: null,
+    });
+
+    await handleCodexAppServerApprovalRequest({
+      method: "item/fileChange/requestApproval",
+      requestParams: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "patch-2",
+        reason: "needs write access\nfor \u001b[31m/tmp\u001b[0m\tplease",
+      },
+      paramsForRun: params,
+      threadId: "thread-1",
+      turnId: "turn-1",
+    });
+
+    const [, , requestPayload] = mockCallGatewayTool.mock.calls[0] ?? [];
+    expect(requestPayload).toEqual(
+      expect.objectContaining({
+        description: "Reason: needs write access for /tmp please\nSession: agent:main:session-1",
+      }),
+    );
+    expect(params.onAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stream: "approval",
+        data: expect.objectContaining({
+          status: "unavailable",
+          reason: "needs write access for /tmp please",
+        }),
       }),
     );
   });

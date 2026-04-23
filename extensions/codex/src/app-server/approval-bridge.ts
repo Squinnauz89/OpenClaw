@@ -13,6 +13,11 @@ import { isJsonObject, type JsonObject, type JsonValue } from "./protocol.js";
 const PERMISSION_DESCRIPTION_MAX_LENGTH = 700;
 const PERMISSION_SAMPLE_LIMIT = 2;
 const PERMISSION_VALUE_MAX_LENGTH = 48;
+const ANSI_ESCAPE_SEQUENCE_RE = new RegExp(
+  String.raw`\u001b\][^\u0007]*(?:\u0007|\u001b\\)|\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`,
+  "g",
+);
+const CONTROL_CHARACTER_RE = new RegExp(String.raw`[\u0000-\u001f\u007f]+`, "g");
 export async function handleCodexAppServerApprovalRequest(params: {
   method: string;
   requestParams: JsonValue | undefined;
@@ -161,8 +166,8 @@ function buildApprovalContext(params: {
     readString(params.requestParams, "itemId") ??
     readString(params.requestParams, "callId") ??
     readString(params.requestParams, "approvalId");
-  const command = readCommand(params.requestParams);
-  const reason = readString(params.requestParams, "reason");
+  const command = sanitizeApprovalPreviewText(readCommand(params.requestParams), 180);
+  const reason = sanitizeApprovalPreviewText(readString(params.requestParams, "reason"), 180);
   const kind = approvalKindForMethod(params.method);
   const permissionLines =
     params.method === "item/permissions/requestApproval"
@@ -179,9 +184,9 @@ function buildApprovalContext(params: {
   const subject =
     permissionLines[0] ??
     (command
-      ? `Command: ${truncate(command, 180)}`
+      ? `Command: ${command}`
       : reason
-        ? `Reason: ${truncate(reason, 180)}`
+        ? `Reason: ${reason}`
         : `Request method: ${params.method}`);
   const description =
     permissionLines.length > 0
@@ -528,6 +533,24 @@ function readString(record: JsonObject | undefined, key: string): string | undef
 
 function truncate(value: string, maxLength: number): string {
   return value.length <= maxLength ? value : `${value.slice(0, Math.max(0, maxLength - 3))}...`;
+}
+
+function sanitizeApprovalPreviewText(
+  value: string | undefined,
+  maxLength: number,
+): string | undefined {
+  if (!value) {
+    return undefined;
+  }
+  const sanitized = value
+    .replace(ANSI_ESCAPE_SEQUENCE_RE, "")
+    .replace(CONTROL_CHARACTER_RE, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!sanitized) {
+    return undefined;
+  }
+  return truncate(sanitized, maxLength);
 }
 
 function joinDescriptionLinesWithinLimit(lines: string[], maxLength: number): string {
