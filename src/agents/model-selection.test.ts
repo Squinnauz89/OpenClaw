@@ -22,11 +22,6 @@ import {
   resolveThinkingDefault,
   resolveModelRefFromString,
 } from "./model-selection.js";
-import {
-  __resetProviderSelfPrefixForTest,
-  registerProviderSelfPrefix,
-} from "./provider-self-prefix.js";
-
 const EXPLICIT_ALLOWLIST_CONFIG = {
   agents: {
     defaults: {
@@ -185,22 +180,13 @@ describe("model-selection", () => {
   });
 
   describe("modelKey", () => {
-    beforeEach(() => {
-      __resetProviderSelfPrefixForTest();
-      registerProviderSelfPrefix("openrouter");
-    });
-
-    afterEach(() => {
-      __resetProviderSelfPrefixForTest();
-    });
-
-    it("keeps canonical OpenRouter native ids without duplicating the provider", () => {
+    it("dedupes when the model id already starts with the provider prefix", () => {
       expect(modelKey("openrouter", "openrouter/hunter-alpha")).toBe("openrouter/hunter-alpha");
-    });
-
-    it("preserves three-segment refs for providers that are not self-prefixed", () => {
+      expect(modelKey("arcee", "arcee/trinity-large-thinking")).toBe(
+        "arcee/trinity-large-thinking",
+      );
       expect(modelKey("nvidia", "nvidia/nemotron-3-super-120b-a12b")).toBe(
-        "nvidia/nvidia/nemotron-3-super-120b-a12b",
+        "nvidia/nemotron-3-super-120b-a12b",
       );
     });
 

@@ -1100,17 +1100,23 @@ export type ProviderPlugin = {
    */
   staticCatalog?: ProviderPluginCatalog;
   /**
-   * Opt into self-prefix dedupe when composing canonical model keys.
+   * Show catalog rows in user-facing pickers as the literal
+   * `<provider>/<entry.id>` composition rather than the canonical (deduped)
+   * key.
    *
-   * Set this when the provider's native catalog ids already include the
-   * provider prefix (for example OpenRouter's `openrouter/hunter-alpha`). The
-   * canonical `modelKey` composition will then preserve the existing prefix
-   * instead of prepending a second copy. Providers whose model ids simply
-   * happen to start with their own name (for example NVIDIA's
-   * `nvidia/nemotron-3-super-120b-a12b`) should leave this unset, so the
-   * user-facing ref retains both segments verbatim.
+   * Canonical keys (via `modelKey`) always strip a duplicate `<provider>/`
+   * prefix so storage and lookups stay stable. Setting this flag changes only
+   * the display: the picker label and persisted picker selection use the
+   * literal composition. The "Keep current ... (resolves to ...)" hint then
+   * surfaces the canonical key so users see both forms.
+   *
+   * Set this when the leading `<provider>/` segment in the native model id is
+   * a meaningful vendor namespace rather than a redundant prefix. For example,
+   * NVIDIA's `nvidia/nemotron-3-super-120b-a12b` sits alongside
+   * `moonshotai/kimi-k2.5` and `minimaxai/minimax-m2.5` in the same catalog,
+   * so the row is shown as `nvidia/nvidia/nemotron-...` to match the others.
    */
-  nativeIdsIncludeProviderPrefix?: boolean;
+  preserveLiteralProviderPrefix?: boolean;
   /**
    * Legacy alias for catalog.
    * Kept for compatibility with existing provider plugins.

@@ -377,6 +377,101 @@ describe("promptDefaultModel", () => {
       ]),
     );
   });
+
+  describe("preserveLiteralProviderPrefix", () => {
+    beforeEach(() => {
+      resolvePluginProviders.mockReturnValue([
+        { id: "nvidia", preserveLiteralProviderPrefix: true },
+        { id: "openrouter" },
+      ] as never);
+    });
+
+    it("displays the literal <provider>/<id> composition for nvidia catalog rows and surfaces a resolves-to hint on the configured row", async () => {
+      loadModelCatalog.mockResolvedValue([
+        {
+          provider: "nvidia",
+          id: "nvidia/nemotron-3-super-120b-a12b",
+          name: "NVIDIA Nemotron 3 Super 120B",
+        },
+        {
+          provider: "nvidia",
+          id: "moonshotai/kimi-k2.5",
+          name: "Kimi K2.5",
+        },
+        {
+          provider: "openrouter",
+          id: "auto",
+          name: "OpenRouter Auto",
+        },
+      ]);
+
+      const select = vi.fn(async (params) => params.initialValue as never);
+      const prompter = makePrompter({ select });
+
+      await promptDefaultModel({
+        config: {
+          agents: {
+            defaults: { model: { primary: "nvidia/nvidia/nemotron-3-super-120b-a12b" } },
+          },
+        } as OpenClawConfig,
+        prompter,
+        allowKeep: true,
+        includeManual: false,
+        ignoreAllowlist: true,
+      });
+
+      const options = select.mock.calls[0]?.[0]?.options ?? [];
+      const nvidiaRow = options.find(
+        (opt: { value: string }) => opt.value === "nvidia/nvidia/nemotron-3-super-120b-a12b",
+      );
+      expect(nvidiaRow).toBeDefined();
+      expect(nvidiaRow?.label).toBe("nvidia/nvidia/nemotron-3-super-120b-a12b");
+
+      // Sibling vendor-namespaced rows are unaffected.
+      expect(
+        options.some((opt: { value: string }) => opt.value === "nvidia/moonshotai/kimi-k2.5"),
+      ).toBe(true);
+
+      // Keep current row reflects the literal stored value, hint shows the canonical key.
+      const keep = options.find((opt: { value: string }) => opt.value === "__keep__");
+      expect(keep?.label).toContain("nvidia/nvidia/nemotron-3-super-120b-a12b");
+      expect(keep?.hint).toBe("resolves to nvidia/nemotron-3-super-120b-a12b");
+    });
+
+    it("leaves canonical-key providers like openrouter unchanged", async () => {
+      loadModelCatalog.mockResolvedValue([
+        {
+          provider: "openrouter",
+          id: "anthropic/claude-sonnet-4-6",
+          name: "Claude Sonnet 4.6",
+        },
+      ]);
+
+      const select = vi.fn(async (params) => params.initialValue as never);
+      const prompter = makePrompter({ select });
+
+      await promptDefaultModel({
+        config: { agents: { defaults: {} } } as OpenClawConfig,
+        prompter,
+        allowKeep: false,
+        includeManual: false,
+        ignoreAllowlist: true,
+      });
+
+      const options = select.mock.calls[0]?.[0]?.options ?? [];
+      expect(
+        options.some(
+          (opt: { value: string }) => opt.value === "openrouter/anthropic/claude-sonnet-4-6",
+        ),
+      ).toBe(true);
+      expect(
+        options.some(
+          (opt: { value: string }) =>
+            opt.value === "openrouter/openrouter/anthropic/claude-sonnet-4-6",
+        ),
+      ).toBe(false);
+    });
+  });
 });
 
 describe("promptModelAllowlist", () => {
