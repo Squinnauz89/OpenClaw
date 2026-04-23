@@ -41,7 +41,11 @@ export function parseCardKitError(raw: unknown): CardKitApiErrorData | null {
     msg = raw;
   } else if (raw !== null && typeof raw === "object") {
     // SDK may throw the response body directly
-    try { msg = JSON.stringify(raw); } catch { return null; }
+    try {
+      msg = JSON.stringify(raw);
+    } catch {
+      return null;
+    }
   } else {
     return null;
   }
@@ -90,7 +94,9 @@ export function isCardRateLimitError(err: unknown): boolean {
 function numField(obj: Record<string, unknown>, ...keys: string[]): number | undefined {
   let cur: unknown = obj;
   for (const k of keys) {
-    if (cur == null || typeof cur !== "object") return undefined;
+    if (cur == null || typeof cur !== "object") {
+      return undefined;
+    }
     cur = (cur as Record<string, unknown>)[k];
   }
   return typeof cur === "number" ? cur : undefined;
@@ -99,7 +105,9 @@ function numField(obj: Record<string, unknown>, ...keys: string[]): number | und
 function strField(obj: Record<string, unknown>, ...keys: string[]): string | undefined {
   let cur: unknown = obj;
   for (const k of keys) {
-    if (cur == null || typeof cur !== "object") return undefined;
+    if (cur == null || typeof cur !== "object") {
+      return undefined;
+    }
     cur = (cur as Record<string, unknown>)[k];
   }
   return typeof cur === "string" ? cur : undefined;
@@ -109,9 +117,10 @@ function tryParseJson(s: string): Record<string, unknown> | null {
   const jsonMatch = s.match(/\{[\s\S]*\}$/);
   if (!jsonMatch) { return null; }
   try {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- JSON.parse returns any
-    const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
-    if (parsed != null && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    const parsed: unknown = JSON.parse(jsonMatch[0]);
+    if (parsed != null && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
     return null;
   } catch {
     return null;
