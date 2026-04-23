@@ -281,6 +281,7 @@ function resolveFailoverClassificationFromError(err: unknown): FailoverClassific
   const hasExplicitFailoverMetadata =
     typeof inferSignalStatus(signal) === "number" ||
     (codeReason !== null && codeReason !== "timeout");
+  const hasSessionLock = isSessionLockError(err);
 
   const classification = classifyFailoverSignal(signal);
   if (!classification || classification.kind === "context_overflow") {
@@ -289,19 +290,22 @@ function resolveFailoverClassificationFromError(err: unknown): FailoverClassific
     if (cause && cause !== err) {
       const causeClassification = resolveFailoverClassificationFromError(cause);
       if (causeClassification) {
+        if (hasSessionLock && !hasExplicitFailoverMetadata) {
+          return null;
+        }
         return causeClassification;
       }
     }
   }
 
   if (classification) {
-    if (isSessionLockError(err) && !hasExplicitFailoverMetadata) {
+    if (hasSessionLock && !hasExplicitFailoverMetadata) {
       return null;
     }
     return classification;
   }
 
-  if (isSessionLockError(err)) {
+  if (hasSessionLock) {
     return null;
   }
 
