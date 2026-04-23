@@ -3,9 +3,13 @@ import type { FallbackAttempt } from "../agents/model-fallback.types.js";
 import type { OpenClawConfig } from "../config/types.openclaw.js";
 import type {
   GeneratedImageAsset,
+  ImageGenerationBackground,
   ImageGenerationIgnoredOverride,
+  ImageGenerationModeration,
   ImageGenerationNormalization,
+  ImageGenerationOutputFormat,
   ImageGenerationProvider,
+  ImageGenerationQuality,
   ImageGenerationResolution,
   ImageGenerationSourceImage,
 } from "./types.js";
@@ -21,6 +25,18 @@ export type GenerateImageParams = {
   aspectRatio?: string;
   resolution?: ImageGenerationResolution;
   inputImages?: ImageGenerationSourceImage[];
+  /** Provider hint forwarded to ImageGenerationRequest.quality. */
+  quality?: ImageGenerationQuality;
+  /** Provider hint forwarded to ImageGenerationRequest.outputFormat. */
+  outputFormat?: ImageGenerationOutputFormat;
+  /** Provider hint forwarded to ImageGenerationRequest.background. */
+  background?: ImageGenerationBackground;
+  /** Provider hint forwarded to ImageGenerationRequest.moderation. */
+  moderation?: ImageGenerationModeration;
+  /** Provider hint forwarded to ImageGenerationRequest.outputCompression. */
+  outputCompression?: number;
+  /** Provider hint forwarded to ImageGenerationRequest.user. */
+  user?: string;
 };
 
 export type GenerateImageRuntimeResult = {

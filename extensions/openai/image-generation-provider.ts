@@ -1,5 +1,8 @@
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-runtime";
-import type { ImageGenerationProvider } from "openclaw/plugin-sdk/image-generation";
+import type {
+  ImageGenerationOutputFormat,
+  ImageGenerationProvider,
+} from "openclaw/plugin-sdk/image-generation";
 import { isProviderApiKeyConfigured } from "openclaw/plugin-sdk/provider-auth";
 import { resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth-runtime";
 import {
@@ -7,11 +10,39 @@ import {
   postJsonRequest,
   resolveProviderHttpRequestConfig,
 } from "openclaw/plugin-sdk/provider-http";
+import { buildAzureOpenAIImageRoute, isAzureOpenAIBaseUrl } from "./azure.js";
 import { OPENAI_DEFAULT_IMAGE_MODEL as DEFAULT_OPENAI_IMAGE_MODEL } from "./default-models.js";
 import { resolveConfiguredOpenAIBaseUrl, toOpenAIDataUrl } from "./shared.js";
 
 const DEFAULT_OPENAI_IMAGE_BASE_URL = "https://api.openai.com/v1";
 const DEFAULT_OUTPUT_MIME = "image/png";
+const DEFAULT_OUTPUT_EXTENSION = "png";
+
+/**
+ * Resolves the MIME type and filename extension for generated image assets,
+ * keyed on the `outputFormat` we requested from the backend. Without this the
+ * returned asset lies about its encoding (e.g. a JPEG body labeled as PNG),
+ * which breaks downstream consumers that trust `mimeType` / `fileName`.
+ */
+function resolveOutputMime(outputFormat?: ImageGenerationOutputFormat): {
+  mimeType: string;
+  extension: string;
+} {
+  switch (outputFormat) {
+    case "jpeg":
+      return { mimeType: "image/jpeg", extension: "jpg" };
+    case "webp":
+      return { mimeType: "image/webp", extension: "webp" };
+    case "png":
+    case undefined:
+      return { mimeType: DEFAULT_OUTPUT_MIME, extension: DEFAULT_OUTPUT_EXTENSION };
+    default: {
+      // Unknown format strings should not silently mislabel the asset; fall back
+      // to the safe PNG default rather than inventing a mime/extension.
+      return { mimeType: DEFAULT_OUTPUT_MIME, extension: DEFAULT_OUTPUT_EXTENSION };
+    }
+  }
+}
 const DEFAULT_SIZE = "1024x1024";
 const OPENAI_SUPPORTED_SIZES = [
   "1024x1024",
@@ -88,14 +119,19 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
       if (!auth.apiKey) {
         throw new Error("OpenAI API key missing");
       }
+      const configuredBaseUrl = resolveConfiguredOpenAIBaseUrl(req.cfg);
+      const isAzure = isAzureOpenAIBaseUrl(configuredBaseUrl);
+      // For Azure, the `api-key` header is written once via `azureRoute.headers`
+      // below; keep `defaultHeaders` empty so it isn't set twice.
+      const defaultHeaders: Record<string, string> = isAzure
+        ? {}
+        : { Authorization: `Bearer ${auth.apiKey}` };
       const { baseUrl, allowPrivateNetwork, headers, dispatcherPolicy } =
         resolveProviderHttpRequestConfig({
-          baseUrl: resolveConfiguredOpenAIBaseUrl(req.cfg),
+          baseUrl: configuredBaseUrl,
           defaultBaseUrl: DEFAULT_OPENAI_IMAGE_BASE_URL,
           allowPrivateNetwork: shouldAllowPrivateImageEndpoint(req),
-          defaultHeaders: {
-            Authorization: `Bearer ${auth.apiKey}`,
-          },
+          defaultHeaders,
           provider: "openai",
           capability: "image",
           transport: "http",
@@ -104,49 +140,73 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
       const model = req.model || DEFAULT_OPENAI_IMAGE_MODEL;
       const count = req.count ?? 1;
       const size = req.size ?? DEFAULT_SIZE;
-      const requestResult = isEdit
-        ? await (() => {
-            const jsonHeaders = new Headers(headers);
-            jsonHeaders.set("Content-Type", "application/json");
-            return postJsonRequest({
-              url: `${baseUrl}/images/edits`,
-              headers: jsonHeaders,
-              body: {
-                model,
-                prompt: req.prompt,
-                n: count,
-                size,
-                images: inputImages.map((image) => ({
-                  image_url: toOpenAIDataUrl(
-                    image.buffer,
-                    image.mimeType?.trim() || DEFAULT_OUTPUT_MIME,
-                  ),
-                })),
-              },
-              timeoutMs: req.timeoutMs,
-              fetchFn: fetch,
-              allowPrivateNetwork,
-              dispatcherPolicy,
-            });
-          })()
-        : await (() => {
-            const jsonHeaders = new Headers(headers);
-            jsonHeaders.set("Content-Type", "application/json");
-            return postJsonRequest({
-              url: `${baseUrl}/images/generations`,
-              headers: jsonHeaders,
-              body: {
-                model,
-                prompt: req.prompt,
-                n: count,
-                size,
-              },
-              timeoutMs: req.timeoutMs,
-              fetchFn: fetch,
-              allowPrivateNetwork,
-              dispatcherPolicy,
-            });
-          })();
+      const operation: "generations" | "edits" = isEdit ? "edits" : "generations";
+      const azureRoute = isAzure
+        ? buildAzureOpenAIImageRoute({
+            baseUrl,
+            deployment: model,
+            apiKey: auth.apiKey,
+            operation,
+          })
+        : undefined;
+      const jsonHeaders = new Headers(headers);
+      jsonHeaders.set("Content-Type", "application/json");
+      if (azureRoute) {
+        for (const [headerKey, headerValue] of Object.entries(azureRoute.headers)) {
+          jsonHeaders.set(headerKey, headerValue);
+        }
+      }
+      const requestUrl = azureRoute ? azureRoute.url : `${baseUrl}/images/${operation}`;
+      const requestBody: Record<string, unknown> = isEdit
+        ? {
+            model,
+            prompt: req.prompt,
+            n: count,
+            size,
+            images: inputImages.map((image) => ({
+              image_url: toOpenAIDataUrl(
+                image.buffer,
+                image.mimeType?.trim() || DEFAULT_OUTPUT_MIME,
+              ),
+            })),
+          }
+        : {
+            model,
+            prompt: req.prompt,
+            n: count,
+            size,
+          };
+      // Provider hints. Only emit a field when the caller supplied one so that
+      // existing requests stay byte-identical and backends can keep their
+      // defaults. Passed through for both public OpenAI and Azure OpenAI since
+      // the gpt-image family accepts the same keys on both surfaces.
+      if (req.quality !== undefined) {
+        requestBody.quality = req.quality;
+      }
+      if (req.outputFormat !== undefined) {
+        requestBody.output_format = req.outputFormat;
+      }
+      if (req.background !== undefined) {
+        requestBody.background = req.background;
+      }
+      if (req.moderation !== undefined) {
+        requestBody.moderation = req.moderation;
+      }
+      if (req.outputCompression !== undefined) {
+        requestBody.output_compression = req.outputCompression;
+      }
+      if (req.user !== undefined) {
+        requestBody.user = req.user;
+      }
+      const requestResult = await postJsonRequest({
+        url: requestUrl,
+        headers: jsonHeaders,
+        body: requestBody,
+        timeoutMs: req.timeoutMs,
+        fetchFn: fetch,
+        allowPrivateNetwork,
+        dispatcherPolicy,
+      });
       const { response, release } = requestResult;
       try {
         await assertOkOrThrowHttpError(
@@ -155,6 +215,9 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
         );
 
         const data = (await response.json()) as OpenAIImageApiResponse;
+        const { mimeType: outputMimeType, extension: outputExtension } = resolveOutputMime(
+          req.outputFormat,
+        );
         const images = (data.data ?? [])
           .map((entry, index) => {
             if (!entry.b64_json) {
@@ -163,8 +226,8 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
             return Object.assign(
               {
                 buffer: Buffer.from(entry.b64_json, `base64`),
-                mimeType: DEFAULT_OUTPUT_MIME,
-                fileName: `image-${index + 1}.png`,
+                mimeType: outputMimeType,
+                fileName: `image-${index + 1}.${outputExtension}`,
               },
               entry.revised_prompt ? { revisedPrompt: entry.revised_prompt } : {},
             );

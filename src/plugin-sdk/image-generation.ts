@@ -2,6 +2,7 @@
 
 export type {
   GeneratedImageAsset,
+  ImageGenerationOutputFormat,
   ImageGenerationProvider,
   ImageGenerationProviderConfiguredContext,
   ImageGenerationResolution,
