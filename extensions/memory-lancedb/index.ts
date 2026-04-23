@@ -186,15 +186,21 @@ class Embeddings {
   }
 
   private trimEmbedding(embedding: number[]): number[] {
-    if (typeof this.dimensions !== "number") {
+    const dimensions = this.dimensions;
+    if (typeof dimensions !== "number") {
       return embedding;
     }
-    if (embedding.length < this.dimensions) {
+    if (!Number.isFinite(dimensions) || !Number.isInteger(dimensions) || dimensions <= 0) {
       throw new Error(
-        `Embedding model ${this.model} returned ${embedding.length} dimensions, need at least ${this.dimensions} for local truncation`,
+        `Embedding model ${this.model} has invalid dimensions ${dimensions}; expected a finite positive integer`,
       );
     }
-    return embedding.slice(0, this.dimensions);
+    if (embedding.length < dimensions) {
+      throw new Error(
+        `Embedding model ${this.model} returned ${embedding.length} dimensions, need at least ${dimensions} for local truncation`,
+      );
+    }
+    return embedding.slice(0, dimensions);
   }
 }
 

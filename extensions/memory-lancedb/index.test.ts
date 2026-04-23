@@ -1148,6 +1148,95 @@ describe("memory plugin e2e", () => {
     }
   });
 
+  test("rejects non-positive embedding dimensions before truncation", async () => {
+    for (const dimensions of [0, -1] as const) {
+      const embeddingsCreate = vi.fn(async () => ({
+        data: [{ embedding: [0.1, 0.2, 0.3] }],
+      }));
+      const ensureGlobalUndiciEnvProxyDispatcher = vi.fn();
+      const toArray = vi.fn(async () => []);
+      const limit = vi.fn(() => ({ toArray }));
+      const vectorSearch = vi.fn(() => ({ limit }));
+      const loadLanceDbModule = vi.fn(async () => ({
+        connect: vi.fn(async () => ({
+          tableNames: vi.fn(async () => ["memories"]),
+          openTable: vi.fn(async () => ({
+            vectorSearch,
+            countRows: vi.fn(async () => 0),
+            add: vi.fn(async () => undefined),
+            delete: vi.fn(async () => undefined),
+          })),
+        })),
+      }));
+
+      vi.resetModules();
+      vi.doMock("openclaw/plugin-sdk/runtime-env", () => ({
+        ensureGlobalUndiciEnvProxyDispatcher,
+      }));
+      vi.doMock("openai", () => ({
+        default: class MockOpenAI {
+          embeddings = { create: embeddingsCreate };
+        },
+      }));
+      vi.doMock("./lancedb-runtime.js", () => ({
+        loadLanceDbModule,
+      }));
+
+      try {
+        const { default: memoryPlugin } = await import("./index.js");
+        const registeredTools: any[] = [];
+        const mockApi = {
+          id: "memory-lancedb",
+          name: "Memory (LanceDB)",
+          source: "test",
+          config: {},
+          pluginConfig: {
+            embedding: {
+              apiKey: OPENAI_API_KEY,
+              model: "text-embedding-3-small",
+              dimensions,
+            },
+            dbPath: getDbPath(),
+            autoCapture: false,
+            autoRecall: false,
+          },
+          runtime: {},
+          logger: {
+            info: vi.fn(),
+            warn: vi.fn(),
+            error: vi.fn(),
+            debug: vi.fn(),
+          },
+          registerTool: (tool: any, opts: any) => {
+            registeredTools.push({ tool, opts });
+          },
+          registerCli: vi.fn(),
+          registerService: vi.fn(),
+          on: vi.fn(),
+          resolvePath: (p: string) => p,
+        };
+
+        memoryPlugin.register(mockApi as any);
+        const recallTool = registeredTools.find((t) => t.opts?.name === "memory_recall")?.tool;
+        if (!recallTool) {
+          throw new Error("memory_recall tool was not registered");
+        }
+
+        await expect(
+          recallTool.execute("test-call-invalid-dims", { query: "hello dimensions" }),
+        ).rejects.toThrow(
+          `Embedding model text-embedding-3-small has invalid dimensions ${dimensions}; expected a finite positive integer`,
+        );
+        expect(vectorSearch).not.toHaveBeenCalled();
+      } finally {
+        vi.doUnmock("openclaw/plugin-sdk/runtime-env");
+        vi.doUnmock("openai");
+        vi.doUnmock("./lancedb-runtime.js");
+        vi.resetModules();
+      }
+    }
+  });
+
   test("clears failed database initialization so later tool calls can retry", async () => {
     const embeddingsCreate = vi.fn(async () => ({
       data: [{ embedding: [0.1, 0.2, 0.3] }],
