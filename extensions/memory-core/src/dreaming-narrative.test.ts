@@ -563,15 +563,17 @@ describe("appendNarrativeEntry", () => {
 
 describe("generateAndAppendDreamNarrative", () => {
   function createMockSubagent(responseText: string) {
+    const sessionResult = {
+      messages: [
+        { role: "user", content: "prompt" },
+        { role: "assistant", content: responseText },
+      ],
+    };
     return {
       run: vi.fn().mockResolvedValue({ runId: "run-123" }),
       waitForRun: vi.fn().mockResolvedValue({ status: "ok" }),
-      getSessionMessages: vi.fn().mockResolvedValue({
-        messages: [
-          { role: "user", content: "prompt" },
-          { role: "assistant", content: responseText },
-        ],
-      }),
+      getSessionMessages: vi.fn().mockResolvedValue(sessionResult),
+      getSession: vi.fn().mockResolvedValue(sessionResult),
       deleteSession: vi.fn().mockResolvedValue(undefined),
     };
   }
