@@ -330,6 +330,34 @@ describe("cron run log", () => {
     });
   });
 
+  it("filters aborted run statuses", async () => {
+    await withRunLogDir("openclaw-cron-log-aborted-", async (dir) => {
+      const logPath = path.join(dir, "runs", "job-1.jsonl");
+
+      await appendCronRunLog(logPath, {
+        ts: 1,
+        jobId: "job-1",
+        action: "finished",
+        status: "aborted",
+        error: "aborted",
+      });
+      await appendCronRunLog(logPath, {
+        ts: 2,
+        jobId: "job-1",
+        action: "finished",
+        status: "ok",
+      });
+
+      const abortedOnly = await readCronRunLogEntriesPage(logPath, {
+        limit: 10,
+        jobId: "job-1",
+        status: "aborted",
+      });
+      expect(abortedOnly.entries).toHaveLength(1);
+      expect(abortedOnly.entries[0]?.status).toBe("aborted");
+    });
+  });
+
   it("cleans up pending-write bookkeeping after appends complete", async () => {
     await withRunLogDir("openclaw-cron-log-pending-", async (dir) => {
       const logPath = path.join(dir, "runs", "job-cleanup.jsonl");
