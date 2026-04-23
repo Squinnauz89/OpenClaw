@@ -23,6 +23,8 @@ type IncompleteTurnAttempt = Pick<
   | "didSendViaMessagingTool"
   | "lastToolError"
   | "lastAssistant"
+  | "prePromptMessageCount"
+  | "messagesSnapshot"
   | "replayMetadata"
   | "promptErrorSource"
   | "timedOutDuringCompaction"
@@ -178,6 +180,14 @@ export function resolveIncompleteTurnPayloadText(params: {
   if (hasOnlySilentAssistantReply(params.attempt.assistantTexts)) {
     return null;
   }
+  if (
+    hasLatestSilentToolResult(
+      params.attempt.messagesSnapshot,
+      params.attempt.prePromptMessageCount ?? 0,
+    )
+  ) {
+    return null;
+  }
 
   const stopReason = params.attempt.lastAssistant?.stopReason;
   // If the assistant already delivered user-visible content via a messaging
@@ -221,6 +231,48 @@ function hasOnlySilentAssistantReply(assistantTexts: readonly string[]): boolean
     nonEmptyTexts.length > 0 &&
     nonEmptyTexts.every((text) => isSilentReplyPayloadText(text, SILENT_REPLY_TOKEN))
   );
+}
+
+function hasLatestSilentToolResult(
+  messagesSnapshot: readonly AgentMessage[],
+  prePromptMessageCount: number,
+): boolean {
+  const currentAttemptMessages = messagesSnapshot.slice(Math.max(0, prePromptMessageCount));
+  for (let index = currentAttemptMessages.length - 1; index >= 0; index -= 1) {
+    const message = currentAttemptMessages[index] as
+      | {
+          role?: string;
+          content?: unknown;
+          isError?: boolean;
+        }
+      | undefined;
+    if (!message || (message.role !== "toolResult" && message.role !== "tool")) {
+      continue;
+    }
+    if (message.isError === true) {
+      return false;
+    }
+    const text = extractMessageText(message.content).trim();
+    return Boolean(text) && isSilentReplyPayloadText(text, SILENT_REPLY_TOKEN);
+  }
+  return false;
+}
+
+function extractMessageText(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  return content
+    .flatMap((part) =>
+      part && typeof part === "object" && (part as { type?: unknown }).type === "text"
+        ? [(part as { text?: unknown }).text]
+        : [],
+    )
+    .filter((value): value is string => typeof value === "string")
+    .join("\n\n");
 }
 
 export function resolveReplayInvalidFlag(params: {
