@@ -10,6 +10,7 @@ import { deliverCommentThreadText } from "./drive.js";
 import { sendMediaFeishu } from "./media.js";
 import { chunkTextForOutbound, type ChannelOutboundAdapter } from "./outbound-runtime-api.js";
 import { sendMarkdownCardFeishu, sendMessageFeishu, sendStructuredCardFeishu } from "./send.js";
+import { isCardTableLimitError } from "./card-error.js";
 
 function normalizePossibleLocalImagePath(text: string | undefined): string | null {
   const raw = text?.trim();
@@ -125,9 +126,14 @@ async function sendOutboundText(params: {
   to: string;
   text: string;
   replyToMessageId?: string;
+  threadId?: string | number | null;
+  /** Explicit reply-in-thread flag; overrides auto-detection */
+  replyInThread?: boolean;
+  /** Skip card rendering and send plain text directly */
+  forcePlainText?: boolean;
   accountId?: string;
 }) {
-  const { cfg, to, text, accountId, replyToMessageId } = params;
+  const { cfg, to, text, accountId, replyToMessageId, threadId } = params;
   const commentResult = await sendCommentThreadReply({
     cfg,
     to,
@@ -141,13 +147,23 @@ async function sendOutboundText(params: {
 
   const account = resolveFeishuAccount({ cfg, accountId });
   const renderMode = account.config?.renderMode ?? "auto";
+  const shouldRenderCard = !params.forcePlainText && (renderMode === "card" || (renderMode === "auto" && shouldUseCard(text)));
 
-  if (renderMode === "card" || (renderMode === "auto" && shouldUseCard(text))) {
-    return sendMarkdownCardFeishu({ cfg, to, text, accountId, replyToMessageId });
+  if (shouldRenderCard) {
+    try {
+      return await sendMarkdownCardFeishu({ cfg, to, text, accountId, replyToMessageId });
+    } catch (err) {
+      if (!isCardTableLimitError(err)) { throw err; }
+      console.warn("[feishu] card table limit hit (230099/11310), falling back to plain text");
+    }
   }
 
-  return sendMessageFeishu({ cfg, to, text, accountId, replyToMessageId });
+  // Use explicit flag when provided; otherwise detect from original params
+  const shouldReplyInThread = params.replyInThread ?? (threadId != null && !replyToMessageId);
+  const resolvedReplyTo = resolveReplyToMessageId({ replyToId: replyToMessageId, threadId });
+  return sendMessageFeishu({ cfg, to, text, accountId, replyToMessageId: resolvedReplyTo, replyInThread: shouldReplyInThread });
 }
+
 
 export const feishuOutbound: ChannelOutboundAdapter = {
   deliveryMode: "direct",
@@ -209,15 +225,20 @@ export const feishuOutbound: ChannelOutboundAdapter = {
               template: "blue" as const,
             }
           : undefined;
-        return await sendStructuredCardFeishu({
-          cfg,
-          to,
-          text,
-          replyToMessageId,
-          replyInThread: threadId != null && !replyToId,
-          accountId: accountId ?? undefined,
-          header: header?.title ? header : undefined,
-        });
+        try {
+          return await sendStructuredCardFeishu({
+            cfg,
+            to,
+            text,
+            replyToMessageId,
+            replyInThread: threadId != null && !replyToId,
+            accountId: accountId ?? undefined,
+            header: header?.title ? header : undefined,
+          });
+        } catch (err) {
+          if (!isCardTableLimitError(err)) { throw err; }
+          console.warn("[feishu] structured card table limit hit (230099/11310), falling back to plain text");
+        }
       }
       return await sendOutboundText({
         cfg,
@@ -225,6 +246,9 @@ export const feishuOutbound: ChannelOutboundAdapter = {
         text,
         accountId: accountId ?? undefined,
         replyToMessageId,
+        threadId,
+        replyInThread: threadId != null && !replyToId,
+        forcePlainText: true,
       });
     },
     sendMedia: async ({
