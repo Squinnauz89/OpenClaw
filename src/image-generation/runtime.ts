@@ -89,6 +89,8 @@ export async function generateImage(
         outputFormat: params.outputFormat,
         background: params.background,
         moderation: params.moderation,
+        outputCompression: params.outputCompression,
+        user: params.user,
       });
       if (!Array.isArray(result.images) || result.images.length === 0) {
         throw new Error("Image generation provider returned no images.");

@@ -119,7 +119,7 @@ describe("openai image generation provider", () => {
     expect(result.images).toHaveLength(1);
   });
 
-  it("forwards gpt-image-2 provider hints (quality/output_format/background/moderation) on generations", async () => {
+  it("forwards gpt-image-2 provider hints (quality/output_format/background/moderation/output_compression/user) on generations", async () => {
     mockGeneratedPngResponse();
 
     const provider = buildOpenAIImageGenerationProvider();
@@ -132,6 +132,8 @@ describe("openai image generation provider", () => {
       outputFormat: "jpeg",
       background: "opaque",
       moderation: "low",
+      outputCompression: 80,
+      user: "end-user-abc",
     });
 
     const call = postJsonRequestMock.mock.calls[0]?.[0];
@@ -145,6 +147,8 @@ describe("openai image generation provider", () => {
       output_format: "jpeg",
       background: "opaque",
       moderation: "low",
+      output_compression: 80,
+      user: "end-user-abc",
     });
   });
 
@@ -200,6 +204,34 @@ describe("openai image generation provider", () => {
     expect(call.body).not.toHaveProperty("output_format");
     expect(call.body).not.toHaveProperty("background");
     expect(call.body).not.toHaveProperty("moderation");
+    expect(call.body).not.toHaveProperty("output_compression");
+    expect(call.body).not.toHaveProperty("user");
+  });
+
+  it("forwards output_compression and user independently (camelCase -> snake_case)", async () => {
+    mockGeneratedPngResponse();
+
+    const provider = buildOpenAIImageGenerationProvider();
+    await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2",
+      prompt: "JPEG at 60% quality for a specific end user",
+      cfg: {},
+      outputFormat: "jpeg",
+      outputCompression: 60,
+      user: "end-user-42",
+    });
+
+    const call = postJsonRequestMock.mock.calls[0]?.[0];
+    expect(call.body).toEqual(
+      expect.objectContaining({
+        output_format: "jpeg",
+        output_compression: 60,
+        user: "end-user-42",
+      }),
+    );
+    expect(call.body).not.toHaveProperty("outputCompression");
+    expect(call.body).not.toHaveProperty("outputFormat");
   });
 
   it("allows loopback image requests for the synthetic mock-openai provider", async () => {

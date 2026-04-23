@@ -92,6 +92,20 @@ export type ImageGenerationRequest = {
    * backend supports it. Ignored by providers that do not recognise it.
    */
   moderation?: ImageGenerationModeration;
+  /**
+   * Provider hint: JPEG compression level (0-100, higher = better quality /
+   * larger file). Only meaningful when the effective output format is JPEG.
+   * Passed through verbatim when the backend supports it. Ignored by
+   * providers that do not recognise it.
+   */
+  outputCompression?: number;
+  /**
+   * Provider hint: stable end-user identifier the backend can use for abuse
+   * monitoring and rate-limit differentiation (see OpenAI's `user` field).
+   * Passed through verbatim when the backend supports it. Ignored by
+   * providers that do not recognise it.
+   */
+  user?: string;
 };
 
 export type ImageGenerationResult = {

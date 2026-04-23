@@ -33,6 +33,10 @@ export type GenerateImageParams = {
   background?: ImageGenerationBackground;
   /** Provider hint forwarded to ImageGenerationRequest.moderation. */
   moderation?: ImageGenerationModeration;
+  /** Provider hint forwarded to ImageGenerationRequest.outputCompression. */
+  outputCompression?: number;
+  /** Provider hint forwarded to ImageGenerationRequest.user. */
+  user?: string;
 };
 
 export type GenerateImageRuntimeResult = {

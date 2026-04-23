@@ -162,6 +162,12 @@ export function buildOpenAIImageGenerationProvider(): ImageGenerationProvider {
       if (req.moderation !== undefined) {
         requestBody.moderation = req.moderation;
       }
+      if (req.outputCompression !== undefined) {
+        requestBody.output_compression = req.outputCompression;
+      }
+      if (req.user !== undefined) {
+        requestBody.user = req.user;
+      }
       const requestResult = await postJsonRequest({
         url: requestUrl,
         headers: jsonHeaders,
