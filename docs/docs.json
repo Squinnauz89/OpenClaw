@@ -201,10 +201,6 @@
       "destination": "/channels/line"
     },
     {
-      "source": "/glm",
-      "destination": "/providers/glm"
-    },
-    {
       "source": "/zai",
       "destination": "/providers/zai"
     },
@@ -1271,7 +1267,6 @@
                   "providers/fal",
                   "providers/fireworks",
                   "providers/github-copilot",
-                  "providers/glm",
                   "providers/google",
                   "providers/groq",
                   "providers/huggingface",
