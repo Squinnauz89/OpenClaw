@@ -13,11 +13,16 @@ import { isJsonObject, type JsonObject, type JsonValue } from "./protocol.js";
 const PERMISSION_DESCRIPTION_MAX_LENGTH = 700;
 const PERMISSION_SAMPLE_LIMIT = 2;
 const PERMISSION_VALUE_MAX_LENGTH = 48;
-const ANSI_ESCAPE_SEQUENCE_RE = new RegExp(
-  String.raw`\u001b\][^\u0007]*(?:\u0007|\u001b\\)|\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`,
+const ANSI_OSC_SEQUENCE_RE = new RegExp(
+  String.raw`\u001b\][^\u001b\u0007]*(?:\u0007|\u001b\\)`,
+  "g",
+);
+const ANSI_CONTROL_SEQUENCE_RE = new RegExp(
+  String.raw`\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`,
   "g",
 );
 const CONTROL_CHARACTER_RE = new RegExp(String.raw`[\u0000-\u001f\u007f]+`, "g");
+
 export async function handleCodexAppServerApprovalRequest(params: {
   method: string;
   requestParams: JsonValue | undefined;
@@ -543,7 +548,8 @@ function sanitizeApprovalPreviewText(
     return undefined;
   }
   const sanitized = value
-    .replace(ANSI_ESCAPE_SEQUENCE_RE, "")
+    .replace(ANSI_OSC_SEQUENCE_RE, "")
+    .replace(ANSI_CONTROL_SEQUENCE_RE, "")
     .replace(CONTROL_CHARACTER_RE, " ")
     .replace(/\s+/g, " ")
     .trim();
