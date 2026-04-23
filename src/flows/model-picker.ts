@@ -581,7 +581,19 @@ export async function promptDefaultModel(
     });
   }
 
-  let initialValue: string | undefined = allowKeep ? KEEP_VALUE : configuredKey || undefined;
+  // initialValue must match an option's `value` for the picker to preselect
+  // the configured row. When the resolved provider opts into literal-prefix
+  // display, catalog rows use the literal `<provider>/<entry.id>` composition,
+  // so the canonical `configuredKey` no longer matches. Fall back to the
+  // literal form for those providers (matters most in `allowKeep: false` flows
+  // like NVIDIA's onboarding, where Enter would otherwise select the first
+  // catalog row instead of the configured default).
+  const configuredInitialValue = literalPrefixProviders.has(normalizeProviderId(resolved.provider))
+    ? `${resolved.provider}/${resolved.model}`
+    : configuredKey;
+  let initialValue: string | undefined = allowKeep
+    ? KEEP_VALUE
+    : configuredInitialValue || undefined;
   if (
     allowKeep &&
     hasPreferredProvider &&

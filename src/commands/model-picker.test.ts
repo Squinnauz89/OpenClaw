@@ -438,6 +438,42 @@ describe("promptDefaultModel", () => {
       expect(keep?.hint).toBe("resolves to nvidia/nemotron-3-super-120b-a12b");
     });
 
+    it("preselects the configured nvidia row in allowKeep:false flows by aligning initialValue with the literal option value", async () => {
+      loadModelCatalog.mockResolvedValue([
+        {
+          provider: "nvidia",
+          id: "nvidia/nemotron-3-super-120b-a12b",
+          name: "NVIDIA Nemotron 3 Super 120B",
+        },
+        {
+          provider: "nvidia",
+          id: "moonshotai/kimi-k2.5",
+          name: "Kimi K2.5",
+        },
+      ]);
+
+      const select = vi.fn(async (params) => params.initialValue as never);
+      const prompter = makePrompter({ select });
+
+      await promptDefaultModel({
+        config: {
+          agents: {
+            defaults: { model: { primary: "nvidia/nvidia/nemotron-3-super-120b-a12b" } },
+          },
+        } as OpenClawConfig,
+        prompter,
+        allowKeep: false,
+        includeManual: false,
+        ignoreAllowlist: true,
+      });
+
+      const call = select.mock.calls[0]?.[0];
+      expect(call?.initialValue).toBe("nvidia/nvidia/nemotron-3-super-120b-a12b");
+      expect(
+        (call?.options ?? []).some((opt: { value: string }) => opt.value === call?.initialValue),
+      ).toBe(true);
+    });
+
     it("leaves canonical-key providers like openrouter unchanged", async () => {
       loadModelCatalog.mockResolvedValue([
         {
