@@ -448,7 +448,7 @@ const formatVoiceModeLine = (
   if (!snapshot) {
     return null;
   }
-  return `🔊 Voice: ${snapshot.autoMode} · provider=${snapshot.provider} · limit=${snapshot.maxLength} · summary=${snapshot.summarize ? "on" : "off"}`;
+  return `🔊 Voice: ${snapshot.autoMode} · provider=${snapshot.provider} · persona=${snapshot.persona ?? "none"} · limit=${snapshot.maxLength} · summary=${snapshot.summarize ? "on" : "off"}`;
 };
 
 export function buildStatusMessage(args: StatusArgs): string {

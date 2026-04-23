@@ -17,6 +17,7 @@ type TtsUserPrefs = {
     auto?: TtsAutoMode;
     enabled?: boolean;
     provider?: TtsProvider;
+    persona?: string | null;
     maxLength?: number;
     summarize?: boolean;
   };
@@ -25,6 +26,7 @@ type TtsUserPrefs = {
 type TtsStatusSnapshot = {
   autoMode: TtsAutoMode;
   provider: TtsProvider;
+  persona?: string;
   maxLength: number;
   summarize: boolean;
 };
@@ -41,6 +43,10 @@ function normalizeConfiguredSpeechProviderId(
     return undefined;
   }
   return normalized === "edge" ? "microsoft" : normalized;
+}
+
+function normalizeTtsPersonaId(personaId: string | null | undefined): string | undefined {
+  return normalizeOptionalLowercaseString(personaId ?? undefined);
 }
 
 function resolveTtsPrefsPathValue(prefsPath: string | undefined): string {
@@ -93,12 +99,18 @@ export function resolveStatusTtsSnapshot(params: {
     return null;
   }
 
+  const persona =
+    prefs.tts && Object.prototype.hasOwnProperty.call(prefs.tts, "persona")
+      ? normalizeTtsPersonaId(prefs.tts.persona)
+      : normalizeTtsPersonaId(raw.persona);
+
   return {
     autoMode,
     provider:
       normalizeConfiguredSpeechProviderId(prefs.tts?.provider) ??
       normalizeConfiguredSpeechProviderId(raw.provider) ??
       "auto",
+    ...(persona ? { persona } : {}),
     maxLength: prefs.tts?.maxLength ?? DEFAULT_TTS_MAX_LENGTH,
     summarize: prefs.tts?.summarize ?? DEFAULT_TTS_SUMMARIZE,
   };
