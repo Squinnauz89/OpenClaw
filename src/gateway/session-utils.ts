@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  resolveAgentConfig,
   listAgentIds,
   resolveAgentEffectiveModelPrimary,
   resolveAgentModelFallbacksOverride,
@@ -13,10 +14,13 @@ import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
   inferUniqueProviderFromConfiguredModels,
   normalizeStoredOverrideModel,
+  legacyModelKey,
   parseModelRef,
+  modelKey,
   resolveConfiguredModelRef,
   resolveDefaultModelForAgent,
   resolvePersistedSelectedModelRef,
+  resolveThinkingDefault,
 } from "../agents/model-selection.js";
 import {
   getSessionDisplaySubagentRunByChildSessionKey,
@@ -25,7 +29,7 @@ import {
   listSubagentRunsForController,
   resolveSubagentSessionStatus,
 } from "../agents/subagent-registry-read.js";
-import { listThinkingLevelLabels, resolveThinkingDefaultForModel } from "../auto-reply/thinking.js";
+import { listThinkingLevelLabels } from "../auto-reply/thinking.js";
 import { loadConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues } from "../config/model-input.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -1232,10 +1236,44 @@ export function resolveSessionModelIdentityRef(
   return { provider: resolved.provider, model: resolved.model };
 }
 
+export function resolveGatewayThinkingDefault(params: {
+  cfg: OpenClawConfig;
+  agentId: string;
+  provider: string;
+  model: string;
+  catalog?: ModelCatalogEntry[];
+}): string | undefined {
+  const agentThinkingDefault = resolveAgentConfig(params.cfg, params.agentId)?.thinkingDefault;
+  const configuredModels = params.cfg.agents?.defaults?.models;
+  const selectedModelKey = modelKey(params.provider, params.model);
+  const selectedLegacyModelKey = legacyModelKey(params.provider, params.model);
+  const perModelThinking =
+    configuredModels?.[selectedModelKey]?.params?.thinking ??
+    (selectedLegacyModelKey
+      ? configuredModels?.[selectedLegacyModelKey]?.params?.thinking
+      : undefined);
+  const canResolveThinkingDefaultFromConfig =
+    Boolean(agentThinkingDefault) ||
+    Boolean(params.cfg.agents?.defaults?.thinkingDefault) ||
+    Boolean(perModelThinking);
+  return (
+    agentThinkingDefault ??
+    (params.catalog || canResolveThinkingDefaultFromConfig
+      ? resolveThinkingDefault({
+          cfg: params.cfg,
+          provider: params.provider,
+          model: params.model,
+          catalog: params.catalog,
+        })
+      : undefined)
+  );
+}
+
 export function buildGatewaySessionRow(params: {
   cfg: OpenClawConfig;
   storePath: string;
   store: Record<string, SessionEntry>;
+  catalog?: ModelCatalogEntry[];
   key: string;
   entry?: SessionEntry;
   now?: number;
@@ -1355,6 +1393,15 @@ export function buildGatewaySessionRow(params: {
         allowAsyncLoad: false,
       }),
     );
+  const selectedModelProvider = selectedModel?.provider ?? modelProvider ?? DEFAULT_PROVIDER;
+  const selectedModelId = selectedModel?.model ?? model ?? DEFAULT_MODEL;
+  const effectiveThinkingDefault = resolveGatewayThinkingDefault({
+    cfg,
+    agentId: sessionAgentId,
+    provider: selectedModelProvider,
+    model: selectedModelId,
+    catalog: params.catalog,
+  });
 
   let derivedTitle: string | undefined;
   let lastMessagePreview: string | undefined;
@@ -1403,10 +1450,7 @@ export function buildGatewaySessionRow(params: {
     abortedLastRun: entry?.abortedLastRun,
     thinkingLevel: entry?.thinkingLevel,
     thinkingOptions: listThinkingLevelLabels(thinkingProvider, thinkingModel),
-    thinkingDefault: resolveThinkingDefaultForModel({
-      provider: thinkingProvider,
-      model: thinkingModel,
-    }),
+    thinkingDefault: effectiveThinkingDefault,
     fastMode: entry?.fastMode,
     verboseLevel: entry?.verboseLevel,
     traceLevel: entry?.traceLevel,
@@ -1462,9 +1506,10 @@ export function listSessionsFromStore(params: {
   cfg: OpenClawConfig;
   storePath: string;
   store: Record<string, SessionEntry>;
+  catalog?: ModelCatalogEntry[];
   opts: import("./protocol/index.js").SessionsListParams;
 }): SessionsListResult {
-  const { cfg, storePath, store, opts } = params;
+  const { cfg, storePath, store, catalog, opts } = params;
   const now = Date.now();
 
   const includeGlobal = opts.includeGlobal === true;
@@ -1530,6 +1575,7 @@ export function listSessionsFromStore(params: {
         cfg,
         storePath,
         store,
+        catalog,
         key,
         entry,
         now,
