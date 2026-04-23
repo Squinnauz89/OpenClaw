@@ -799,6 +799,17 @@ export function createHooksRequestHandler(
                 sessionKey: resolveMainSessionKeyFromConfig(),
                 targetAgentId,
               });
+              const allowedPrefixes = hooksConfig.sessionPolicy.allowedSessionKeyPrefixes;
+              if (
+                allowedPrefixes &&
+                !isSessionKeyAllowedByPrefix(normalizedWakeSessionKey, allowedPrefixes)
+              ) {
+                sendJson(res, 400, {
+                  ok: false,
+                  error: getHookSessionKeyPrefixError(allowedPrefixes),
+                });
+                return true;
+              }
             }
             dispatchWakeHook({
               text: mapped.action.text,
