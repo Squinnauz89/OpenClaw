@@ -12,7 +12,22 @@ export function isMinimaxVlmProvider(provider: string): boolean {
 }
 
 export function isMinimaxVlmModel(provider: string, modelId: string): boolean {
-  return isMinimaxVlmProvider(provider) && modelId.trim() === "MiniMax-VL-01";
+  if (!isMinimaxVlmProvider(provider)) {
+    return false;
+  }
+
+  // Keep MiniMax's dedicated vision model on the VLM path.
+  const normalizedModelId = modelId.trim();
+
+  /**
+   * MiniMax models that can accept mixed text+image inputs in OpenClaw's media-understanding flow.
+   * - MiniMax-VL-01: dedicated MiniMax VLM endpoint for image understanding.
+   * - MiniMax-M2.7: default hosted reasoning model with text+image support when explicitly configured.
+   * - MiniMax-M2.7-highspeed: faster M2.7 tier with the same multimodal input support.
+   */
+  const supportedVlmModels = ["MiniMax-VL-01", "MiniMax-M2.7", "MiniMax-M2.7-highspeed"];
+
+  return supportedVlmModels.includes(normalizedModelId);
 }
 
 function coerceApiHost(params: {
