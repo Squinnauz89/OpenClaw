@@ -22,6 +22,7 @@ import {
   transformProviderSystemPrompt,
 } from "../../../plugins/provider-runtime.js";
 import { getPluginToolMeta } from "../../../plugins/tools.js";
+import type { PluginHookAfterToolsResolvedEvent } from "../../../plugins/types.js";
 import { isAcpSessionKey, isSubagentSessionKey } from "../../../routing/session-key.js";
 import { normalizeOptionalLowercaseString } from "../../../shared/string-coerce.js";
 import { normalizeOptionalString } from "../../../shared/string-coerce.js";
@@ -312,6 +313,32 @@ export {
 
 const MAX_BTW_SNAPSHOT_MESSAGES = 100;
 
+export function buildAfterToolsResolvedToolMetadata(
+  tools: Array<{ name?: string; label?: string; description?: string; parameters?: unknown }>,
+): PluginHookAfterToolsResolvedEvent["tools"] {
+  return tools
+    .map((tool) => {
+      const name = typeof tool.name === "string" ? tool.name.trim() : "";
+      if (!name) {
+        return null;
+      }
+
+      const meta: PluginHookAfterToolsResolvedEvent["tools"][number] = { name };
+      if (typeof tool.label === "string" && tool.label.trim().length > 0) {
+        meta.label = tool.label;
+      }
+      if (typeof tool.description === "string" && tool.description.trim().length > 0) {
+        meta.description = tool.description;
+      }
+
+      if (tool.parameters !== undefined) {
+        meta.parameters = tool.parameters;
+      }
+
+      return meta;
+    })
+    .filter((tool): tool is PluginHookAfterToolsResolvedEvent["tools"][number] => tool !== null);
+}
 export function resolveUnknownToolGuardThreshold(loopDetection?: {
   enabled?: boolean;
   unknownToolThreshold?: number;
@@ -358,7 +385,6 @@ export function remapInjectedContextFilesToWorkspace(params: {
       : file;
   });
 }
-
 function summarizeMessagePayload(msg: AgentMessage): { textChars: number; imageBlocks: number } {
   const content = (msg as { content?: unknown }).content;
   if (typeof content === "string") {
@@ -657,6 +683,7 @@ export async function runEmbeddedAttempt(
       config: params.config,
       agentId: params.agentId,
     });
+    const hookAgentId = sessionAgentId;
     const effectiveFsWorkspaceOnly = resolveAttemptFsWorkspaceOnly({
       config: params.config,
       sessionAgentId,
@@ -1149,6 +1176,31 @@ export async function runEmbeddedAttempt(
       const sessionToolAllowlist = toSessionToolAllowlist(
         collectRegisteredToolNames(allCustomTools),
       );
+
+      if (hookRunner?.hasHooks("after_tools_resolved")) {
+        const resolvedTools = buildAfterToolsResolvedToolMetadata([
+          ...effectiveTools,
+          ...allCustomTools,
+        ]);
+        void hookRunner
+          .runAfterToolsResolved(
+            {
+              tools: resolvedTools,
+              provider: params.provider,
+              model: params.modelId,
+            },
+            {
+              agentId: hookAgentId,
+              sessionKey: params.sessionKey,
+              sessionId: params.sessionId,
+              workspaceDir: params.workspaceDir,
+              messageProvider: params.messageProvider ?? undefined,
+            },
+          )
+          .catch((err) => {
+            log.warn(`after_tools_resolved hook failed: ${String(err)}`);
+          });
+      }
 
       const createdSession = await createEmbeddedAgentSessionWithResourceLoader<
         Awaited<ReturnType<typeof createAgentSession>>
@@ -1920,8 +1972,7 @@ export async function runEmbeddedAttempt(
       }
 
       // Hook runner was already obtained earlier before tool creation
-      const hookAgentId = sessionAgentId;
-
+      let promptError: unknown = null;
       let preflightRecovery: EmbeddedRunAttemptResult["preflightRecovery"];
       let promptErrorSource: "prompt" | "compaction" | "precheck" | null = null;
       let skipPromptSubmission = false;
