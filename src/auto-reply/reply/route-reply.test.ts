@@ -59,9 +59,14 @@ const slackMessaging: ChannelMessagingAdapter = {
   },
 };
 
+function resolveSlackThreadTsCandidate(value?: string | number | null): string | undefined {
+  const normalized = typeof value === "number" ? String(value).trim() : value?.trim();
+  return normalized && /^\d+\.\d+$/.test(normalized) ? normalized : undefined;
+}
+
 const slackThreading: ChannelThreadingAdapter = {
   resolveReplyTransport: ({ threadId, replyToId }) => ({
-    replyToId: replyToId ?? (threadId != null && threadId !== "" ? String(threadId) : undefined),
+    replyToId: resolveSlackThreadTsCandidate(replyToId) ?? resolveSlackThreadTsCandidate(threadId),
     threadId: null,
   }),
 };
@@ -446,6 +451,21 @@ describe("routeReply", () => {
     expectLastDelivery({
       channel: "slack",
       replyToId: "1710000000.9999",
+      threadId: null,
+    });
+  });
+
+  it("prefers Slack threadId over a non-Slack replyToId when routing", async () => {
+    await routeReply({
+      payload: { text: "hi", replyToId: "msg-internal-1" },
+      channel: "slack",
+      to: "channel:C123",
+      threadId: "1712345678.123456",
+      cfg: {} as never,
+    });
+    expectLastDelivery({
+      channel: "slack",
+      replyToId: "1712345678.123456",
       threadId: null,
     });
   });

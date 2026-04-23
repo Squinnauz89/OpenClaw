@@ -115,4 +115,110 @@ describe("slackOutbound", () => {
     );
     expect(result).toEqual({ channel: "slack", messageId: "m-blocks" });
   });
+  it("sends media with a normalized threadTs", async () => {
+    sendMessageSlackMock.mockResolvedValue({ messageId: "m-media" });
+
+    const result = await slackOutbound.sendMedia!({
+      cfg,
+      to: "C123",
+      text: "caption",
+      mediaUrl: "https://example.com/image.png",
+      accountId: "default",
+      replyToId: "1712000000.000001",
+    });
+
+    expect(sendMessageSlackMock).toHaveBeenCalledWith(
+      "C123",
+      "caption",
+      expect.objectContaining({
+        cfg,
+        mediaUrl: "https://example.com/image.png",
+        threadTs: "1712000000.000001",
+      }),
+    );
+    expect(result).toEqual({ channel: "slack", messageId: "m-media" });
+  });
+
+  it("ignores non-Slack replyToId on sendPayload when threadId is available", async () => {
+    sendMessageSlackMock.mockResolvedValue({ messageId: "m-final" });
+
+    const result = await slackOutbound.sendPayload!({
+      cfg,
+      to: "C123",
+      text: "",
+      payload: {
+        text: "final text",
+        channelData: {
+          slack: {
+            blocks: [
+              {
+                type: "section",
+                text: { type: "plain_text", text: "Block body" },
+              },
+            ],
+          },
+        },
+      },
+      accountId: "default",
+      replyToId: "msg-internal-1",
+      threadId: "1712345678.123456",
+    });
+
+    expect(sendMessageSlackMock).toHaveBeenCalledWith(
+      "C123",
+      "final text",
+      expect.objectContaining({
+        cfg,
+        threadTs: "1712345678.123456",
+        blocks: [
+          {
+            type: "section",
+            text: { type: "plain_text", text: "Block body" },
+          },
+        ],
+      }),
+    );
+    expect(result).toEqual({ channel: "slack", messageId: "m-final" });
+  });
+
+  it("sends a top-level payload when threadId is missing", async () => {
+    sendMessageSlackMock.mockResolvedValue({ messageId: "m-final" });
+
+    const result = await slackOutbound.sendPayload!({
+      cfg,
+      to: "C123",
+      text: "",
+      payload: {
+        text: "final text",
+        channelData: {
+          slack: {
+            blocks: [
+              {
+                type: "section",
+                text: { type: "plain_text", text: "Block body" },
+              },
+            ],
+          },
+        },
+      },
+      accountId: "default",
+      replyToId: "msg-internal-1",
+    });
+
+    expect(sendMessageSlackMock).toHaveBeenCalledWith(
+      "C123",
+      "final text",
+      expect.objectContaining({
+        cfg,
+        threadTs: undefined,
+        blocks: [
+          {
+            type: "section",
+            text: { type: "plain_text", text: "Block body" },
+          },
+        ],
+      }),
+    );
+    expect(result).toEqual({ channel: "slack", messageId: "m-final" });
+  });
 });
