@@ -1,4 +1,9 @@
 import type { MarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
+import {
+  isVerifiedAudioSource,
+  sanitizeFileName,
+  sanitizeMediaMime,
+} from "openclaw/plugin-sdk/media-runtime";
 import { chunkMarkdownTextWithMode, type ChunkMode } from "openclaw/plugin-sdk/reply-chunking";
 import type { ReplyPayload } from "openclaw/plugin-sdk/reply-chunking";
 import {
@@ -137,27 +142,38 @@ export async function deliverWebReply(params: {
       }
       if (media.kind === "image") {
         const quote = getQuote();
+        const safeMime = sanitizeMediaMime(media.contentType);
         await sendWithRetry(
           () =>
             msg.sendMedia(
               {
                 image: media.buffer,
                 caption,
-                mimetype: media.contentType,
+                mimetype: safeMime?.startsWith("image/") ? safeMime : "image/jpeg",
               },
               quote,
             ),
           "media:image",
         );
-      } else if (media.kind === "audio") {
+      } else if (
+        media.kind === "audio" ||
+        (replyResult.audioAsVoice === true && isVerifiedAudioSource(media))
+      ) {
         const quote = getQuote();
+        const sanitized = sanitizeMediaMime(media.contentType, { preserveCodecsParam: true });
+        const voiceMimetype =
+          sanitized === "audio/ogg"
+            ? "audio/ogg; codecs=opus"
+            : sanitized?.startsWith("audio/")
+              ? sanitized
+              : "audio/ogg; codecs=opus";
         await sendWithRetry(
           () =>
             msg.sendMedia(
               {
                 audio: media.buffer,
                 ptt: true,
-                mimetype: media.contentType,
+                mimetype: voiceMimetype,
                 caption,
               },
               quote,
@@ -166,21 +182,22 @@ export async function deliverWebReply(params: {
         );
       } else if (media.kind === "video") {
         const quote = getQuote();
+        const safeMime = sanitizeMediaMime(media.contentType);
         await sendWithRetry(
           () =>
             msg.sendMedia(
               {
                 video: media.buffer,
                 caption,
-                mimetype: media.contentType,
+                mimetype: safeMime?.startsWith("video/") ? safeMime : "video/mp4",
               },
               quote,
             ),
           "media:video",
         );
       } else {
-        const fileName = media.fileName ?? mediaUrl.split("/").pop() ?? "file";
-        const mimetype = media.contentType ?? "application/octet-stream";
+        const fileName = sanitizeFileName(media.fileName ?? mediaUrl.split("/").pop());
+        const mimetype = sanitizeMediaMime(media.contentType) ?? "application/octet-stream";
         const quote = getQuote();
         await sendWithRetry(
           () =>
