@@ -50,6 +50,15 @@ export function parseCardKitError(raw: unknown): CardKitApiErrorData | null {
     return null;
   }
 
+  const axiosData = extractAxiosResponseData(raw);
+  if (axiosData) {
+    return {
+      code: numField(axiosData, "code"),
+      errCode: numField(axiosData, "data", "code") ?? numField(axiosData, "code"),
+      msg: strField(axiosData, "data", "msg") || strField(axiosData, "msg") || msg,
+    };
+  }
+
   // Try to parse as JSON first (structured error envelope)
   const parsed = tryParseJson(msg);
   if (parsed) {
@@ -111,6 +120,21 @@ function strField(obj: Record<string, unknown>, ...keys: string[]): string | und
     cur = (cur as Record<string, unknown>)[k];
   }
   return typeof cur === "string" ? cur : undefined;
+}
+
+function extractAxiosResponseData(raw: unknown): Record<string, unknown> | null {
+  if (raw == null || typeof raw !== "object") {
+    return null;
+  }
+  const response = (raw as { response?: unknown }).response;
+  if (response == null || typeof response !== "object") {
+    return null;
+  }
+  const data = (response as { data?: unknown }).data;
+  if (data == null || typeof data !== "object" || Array.isArray(data)) {
+    return null;
+  }
+  return data as Record<string, unknown>;
 }
 
 function tryParseJson(s: string): Record<string, unknown> | null {
