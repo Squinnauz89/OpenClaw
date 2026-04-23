@@ -34,6 +34,7 @@ import type { OutboundMediaAccess } from "../../media/load-options.js";
 import { resolveAgentScopedOutboundMediaAccess } from "../../media/read-capability.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { formatErrorMessage } from "../errors.js";
+import { isSignalGroupTarget, resolveSignalQuoteMetadata } from "../../../extensions/signal/src/reply-quote.js";
 import { throwIfAborted } from "./abort.js";
 import type { OutboundDeliveryResult } from "./deliver-types.js";
 import {
@@ -147,6 +148,7 @@ type ChannelHandlerParams = {
   to: string;
   accountId?: string;
   replyToId?: string | null;
+  quoteAuthor?: string | null;
   threadId?: string | number | null;
   identity?: OutboundIdentity;
   deps?: OutboundSendDeps;
@@ -193,8 +195,9 @@ function createPluginHandler(
     audioAsVoice?: boolean;
   }): Omit<ChannelOutboundContext, "text" | "mediaUrl"> => ({
     ...baseCtx,
-    replyToId: overrides?.replyToId ?? baseCtx.replyToId,
-    threadId: overrides?.threadId ?? baseCtx.threadId,
+    // Preserve explicit null overrides so later payloads can suppress inherited reply/thread metadata.
+    replyToId: overrides && "replyToId" in overrides ? overrides.replyToId : baseCtx.replyToId,
+    threadId: overrides && "threadId" in overrides ? overrides.threadId : baseCtx.threadId,
     audioAsVoice: overrides?.audioAsVoice,
   });
   const buildTargetRef = (overrides?: {
@@ -256,13 +259,24 @@ function createPluginHandler(
           })
       : undefined,
     sendPayload: outbound.sendPayload
-      ? async (payload, overrides) =>
-          outbound.sendPayload!({
+      ? async (payload, overrides) => {
+          const payloadForSend =
+            overrides && "replyToId" in overrides
+              ? overrides.replyToId === undefined
+                ? payload.replyToId === undefined
+                  ? payload
+                  : { ...payload, replyToId: undefined }
+                : payload.replyToId === overrides.replyToId
+                  ? payload
+                  : { ...payload, replyToId: overrides.replyToId }
+              : payload;
+          return await outbound.sendPayload!({
             ...resolveCtx(overrides),
-            text: payload.text ?? "",
-            mediaUrl: payload.mediaUrl,
-            payload,
-          })
+            text: payloadForSend.text ?? "",
+            mediaUrl: payloadForSend.mediaUrl,
+            payload: payloadForSend,
+          });
+        }
       : undefined,
     sendFormattedText: outbound.sendFormattedText
       ? async (text, overrides) =>
@@ -296,6 +310,7 @@ function createPluginHandler(
       return sendText({
         ...resolveCtx(overrides),
         text: caption,
+        mediaUrl,
       });
     },
   };
@@ -309,6 +324,7 @@ function createChannelOutboundContextBase(
     to: params.to,
     accountId: params.accountId,
     replyToId: params.replyToId,
+    quoteAuthor: params.quoteAuthor,
     threadId: params.threadId,
     identity: params.identity,
     gifPlayback: params.gifPlayback,
@@ -331,6 +347,7 @@ type DeliverOutboundPayloadsCoreParams = {
   accountId?: string;
   payloads: ReplyPayload[];
   replyToId?: string | null;
+  quoteAuthor?: string | null;
   threadId?: string | number | null;
   identity?: OutboundIdentity;
   deps?: OutboundSendDeps;
@@ -758,6 +775,7 @@ async function deliverOutboundPayloadsCore(
     deps,
     accountId,
     replyToId: params.replyToId,
+    quoteAuthor: params.quoteAuthor,
     threadId: params.threadId,
     identity: params.identity,
     gifPlayback: params.gifPlayback,
@@ -775,6 +793,20 @@ async function deliverOutboundPayloadsCore(
     ? handler.resolveEffectiveTextChunkLimit(configuredTextLimit)
     : configuredTextLimit;
   const chunkMode = handler.chunker ? resolveChunkMode(cfg, channel, accountId) : "length";
+  const isSignalChannel = channel === "signal";
+  const signalIsGroupTarget = isSignalChannel && isSignalGroupTarget(to);
+  const signalTableMode = isSignalChannel
+    ? resolveMarkdownTableMode({ cfg, channel: "signal", accountId })
+    : "code";
+  const signalMaxBytes = isSignalChannel
+    ? resolveChannelMediaMaxBytes({
+        cfg,
+        resolveChannelLimitMb: ({ cfg, accountId }) =>
+          cfg.channels?.signal?.accounts?.[accountId]?.mediaMaxMb ??
+          cfg.channels?.signal?.mediaMaxMb,
+        accountId,
+      })
+    : undefined;
 
   const sendTextChunks = async (
     text: string,
@@ -842,6 +874,66 @@ async function deliverOutboundPayloadsCore(
       },
     );
   }
+  let replyConsumed = false;
+  // Slack, Mattermost, and Google Chat use replyToId as persistent thread
+  // context (thread_ts, rootId, and threadName respectively) that must survive
+  // across all payloads. Never consume inherited reply state for thread-based
+  // channels.
+  const isThreadBasedChannel =
+    channel === "slack" || channel === "mattermost" || channel === "googlechat";
+  const shouldConsumeReplyAfterSend = (replyTo: string | undefined) => {
+    if (!replyTo) {
+      return false;
+    }
+    // Thread-based channels use replyToId for thread routing, not one-shot
+    // quoting — consuming it would orphan subsequent chunks from the thread.
+    if (isThreadBasedChannel) {
+      return false;
+    }
+    if (!isSignalChannel) {
+      return true;
+    }
+    // Signal silently drops malformed quote timestamps and group quotes without a
+    // quote-author, so only consume inherited reply state when the send can carry
+    // quote metadata on the wire.
+    return (
+      resolveSignalQuoteMetadata({
+        replyToId: replyTo,
+        quoteAuthor: params.quoteAuthor,
+        isGroup: signalIsGroupTarget,
+      }).quoteTimestamp !== undefined
+    );
+  };
+  const markReplyConsumedIfSendSucceeded = (
+    replyTo: string | undefined,
+    resultCountBeforeSend: number,
+  ) => {
+    if (shouldConsumeReplyAfterSend(replyTo) && results.length > resultCountBeforeSend) {
+      replyConsumed = true;
+    }
+  };
+  const trackReplyConsumption = async <T>(
+    replyTo: string | undefined,
+    send: () => Promise<T>,
+    sent?: (value: T) => boolean,
+  ): Promise<T> => {
+    const resultCountBeforeSend = results.length;
+    try {
+      const value = await send();
+      if (
+        shouldConsumeReplyAfterSend(replyTo) &&
+        (sent?.(value) ?? results.length > resultCountBeforeSend)
+      ) {
+        replyConsumed = true;
+      }
+      return value;
+    } catch (err) {
+      // Best-effort delivery should only consume reply metadata once a quoted send
+      // actually succeeded, even if a later chunk/send in the same payload fails.
+      markReplyConsumedIfSendSucceeded(replyTo, resultCountBeforeSend);
+      throw err;
+    }
+  };
   for (const payload of normalizedPayloads) {
     let payloadSummary = buildPayloadSummary(payload);
     try {
@@ -866,12 +958,40 @@ async function deliverOutboundPayloadsCore(
       payloadSummary = buildPayloadSummary(effectivePayload);
 
       params.onPayload?.(payloadSummary);
-      const sendOverrides = {
-        replyToId: effectivePayload.replyToId ?? params.replyToId ?? undefined,
+      // Treat null as an explicit "do not reply" override so payload-level suppression
+      // is preserved instead of falling back to inherited reply metadata.
+      // NOTE: Many payload builders emit replyToId: undefined. Treat that as "no opinion"
+      // so the inherited reply metadata can still apply.
+      const explicitPayloadReplyTo =
+        "replyToId" in effectivePayload && effectivePayload.replyToId !== undefined
+          ? effectivePayload.replyToId
+          : undefined;
+      const inheritedReplyTo =
+        explicitPayloadReplyTo === undefined ? (params.replyToId ?? undefined) : undefined;
+      const effectiveReplyTo =
+        explicitPayloadReplyTo != null
+          ? explicitPayloadReplyTo
+          : !replyConsumed
+            ? inheritedReplyTo
+            : undefined;
+      // NOTE: quoteAuthor is derived from the top-level params, not resolved per-payload.
+      // The normal Signal inbound→outbound path (monitor.ts:deliverReplies) resolves
+      // quoteAuthor per-payload via resolveQuoteAuthor(effectiveReplyTo). If a future
+      // caller uses deliverOutboundPayloads directly with per-payload replyToId overrides,
+      // it should supply its own quoteAuthor resolution or extend this logic.
+      const effectiveQuoteAuthor = effectiveReplyTo ? (params.quoteAuthor ?? undefined) : undefined;
+      const effectiveSendOverrides = {
         threadId: params.threadId ?? undefined,
         audioAsVoice: effectivePayload.audioAsVoice === true ? true : undefined,
         forceDocument: params.forceDocument,
+        replyToId:
+          explicitPayloadReplyTo !== undefined
+            ? (explicitPayloadReplyTo ?? undefined)
+            : inheritedReplyTo !== undefined
+              ? (effectiveReplyTo ?? null)
+              : undefined,
       };
+      const sendOverrides = effectiveSendOverrides;
       const deliveryTarget = handler.buildTargetRef({ threadId: sendOverrides.threadId });
       if (
         handler.sendPayload &&
@@ -881,7 +1001,11 @@ async function deliverOutboundPayloadsCore(
           channelData: effectivePayload.channelData,
         })
       ) {
-        const delivery = await handler.sendPayload(effectivePayload, sendOverrides);
+        const delivery = await trackReplyConsumption(
+          effectiveReplyTo,
+          () => handler.sendPayload!(effectivePayload, sendOverrides),
+          () => true,
+        );
         results.push(delivery);
         await maybePinDeliveredMessage({
           handler,
@@ -896,12 +1020,15 @@ async function deliverOutboundPayloadsCore(
         });
         continue;
       }
+
       if (payloadSummary.mediaUrls.length === 0) {
         const beforeCount = results.length;
         if (handler.sendFormattedText) {
           results.push(...(await handler.sendFormattedText(payloadSummary.text, sendOverrides)));
         } else {
-          await sendTextChunks(payloadSummary.text, sendOverrides);
+          await trackReplyConsumption(effectiveReplyTo, () =>
+            sendTextChunks(payloadSummary.text, effectiveSendOverrides),
+          );
         }
         const deliveredResults = results.slice(beforeCount);
         const messageId = results.at(-1)?.messageId;
@@ -936,7 +1063,9 @@ async function deliverOutboundPayloadsCore(
           );
         }
         const beforeCount = results.length;
-        await sendTextChunks(fallbackText, sendOverrides);
+        await trackReplyConsumption(effectiveReplyTo, () =>
+          sendTextChunks(fallbackText, effectiveSendOverrides),
+        );
         const deliveredResults = results.slice(beforeCount);
         const messageId = results.at(-1)?.messageId;
         const pinMessageId = deliveredResults.find((entry) => entry.messageId)?.messageId;
