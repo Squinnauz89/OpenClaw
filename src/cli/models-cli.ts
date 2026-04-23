@@ -344,6 +344,7 @@ export function registerModelsCli(program: Command) {
       "--expires-in <duration>",
       "Optional expiry duration (e.g. 365d, 12h). Stored as absolute expiresAt.",
     )
+    .option("--token <value>", "Token value (skip interactive prompt)")
     .action(async (opts) => {
       await runModelsCommand(async () => {
         const { modelsAuthPasteTokenCommand } = await import("../commands/models/auth.js");
@@ -352,6 +353,7 @@ export function registerModelsCli(program: Command) {
             provider: opts.provider as string | undefined,
             profileId: opts.profileId as string | undefined,
             expiresIn: opts.expiresIn as string | undefined,
+            token: opts.token as string | undefined,
           },
           defaultRuntime,
         );
