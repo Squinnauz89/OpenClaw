@@ -511,6 +511,49 @@ describe("promptModelAllowlist", () => {
     expect(result.scopeKeys).toEqual(["anthropic/claude-opus-4-6"]);
   });
 
+  it("does not duplicate nvidia literal-prefix rows when the configured allowlist already lists them verbatim", async () => {
+    resolvePluginProviders.mockReturnValue([
+      { id: "nvidia", preserveLiteralProviderPrefix: true },
+    ] as never);
+    loadModelCatalog.mockResolvedValue([
+      {
+        provider: "nvidia",
+        id: "nvidia/nemotron-3-super-120b-a12b",
+        name: "NVIDIA Nemotron 3 Super 120B",
+      },
+      {
+        provider: "nvidia",
+        id: "moonshotai/kimi-k2.5",
+        name: "Kimi K2.5",
+      },
+    ]);
+
+    const multiselect = createSelectAllMultiselect();
+    const prompter = makePrompter({ multiselect });
+    const config = {
+      agents: {
+        defaults: {
+          models: {
+            "nvidia/nvidia/nemotron-3-super-120b-a12b": { alias: "NVIDIA" },
+          },
+        },
+      },
+    } as OpenClawConfig;
+
+    await promptModelAllowlist({ config, prompter });
+
+    const options = multiselect.mock.calls[0]?.[0]?.options ?? [];
+    const nvidiaRows = options.filter(
+      (opt: { value: string }) => opt.value === "nvidia/nvidia/nemotron-3-super-120b-a12b",
+    );
+    expect(nvidiaRows).toHaveLength(1);
+
+    // No leftover deduped/canonical "(not in catalog)" twin for the same model.
+    expect(
+      options.some((opt: { value: string }) => opt.value === "nvidia/nemotron-3-super-120b-a12b"),
+    ).toBe(false);
+  });
+
   it("scopes the initial allowlist picker to the preferred provider", async () => {
     loadModelCatalog.mockResolvedValue([
       {

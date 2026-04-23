@@ -206,6 +206,12 @@ function addModelSelectOption(params: {
     hint: hints.length > 0 ? hints.join(" · ") : undefined,
   });
   params.seen.add(key);
+  // Supplemental-row loops in promptModelAllowlist dedupe raw config strings
+  // against `seen`. Record the literal form too so a stored
+  // `nvidia/nvidia/nemotron-...` ref is recognized as already-added.
+  if (display !== key) {
+    params.seen.add(display);
+  }
 }
 
 function createPreferredProviderMatcher(params: {
