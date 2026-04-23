@@ -474,6 +474,38 @@ describe("promptDefaultModel", () => {
       ).toBe(true);
     });
 
+    it("preselects the configured nvidia row even when the stored ref is a legacy canonical key", async () => {
+      loadModelCatalog.mockResolvedValue([
+        {
+          provider: "nvidia",
+          id: "nvidia/nemotron-3-super-120b-a12b",
+          name: "NVIDIA Nemotron 3 Super 120B",
+        },
+      ]);
+
+      const select = vi.fn(async (params) => params.initialValue as never);
+      const prompter = makePrompter({ select });
+
+      await promptDefaultModel({
+        // Legacy canonical storage: no double prefix.
+        config: {
+          agents: {
+            defaults: { model: { primary: "nvidia/nemotron-3-super-120b-a12b" } },
+          },
+        } as OpenClawConfig,
+        prompter,
+        allowKeep: false,
+        includeManual: false,
+        ignoreAllowlist: true,
+      });
+
+      const call = select.mock.calls[0]?.[0];
+      expect(call?.initialValue).toBe("nvidia/nvidia/nemotron-3-super-120b-a12b");
+      expect(
+        (call?.options ?? []).some((opt: { value: string }) => opt.value === call?.initialValue),
+      ).toBe(true);
+    });
+
     it("leaves canonical-key providers like openrouter unchanged", async () => {
       loadModelCatalog.mockResolvedValue([
         {
@@ -646,6 +678,56 @@ describe("promptModelAllowlist", () => {
     const nextModels = next.agents?.defaults?.models ?? {};
     expect(Object.keys(nextModels)).toEqual(["anthropic/claude-sonnet-4-6"]);
     expect(nextModels["nvidia/nvidia/nemotron-3-super-120b-a12b"]).toBeUndefined();
+  });
+
+  it("also clears legacy canonical nvidia entries on scoped deselect", async () => {
+    resolvePluginProviders.mockReturnValue([
+      { id: "nvidia", preserveLiteralProviderPrefix: true },
+    ] as never);
+    loadModelCatalog.mockResolvedValue([
+      {
+        provider: "nvidia",
+        id: "nvidia/nemotron-3-super-120b-a12b",
+        name: "NVIDIA Nemotron 3 Super 120B",
+      },
+    ]);
+
+    const multiselect = vi.fn(async () => []);
+    const confirm = vi.fn(async () => true);
+    const prompter = makePrompter({ multiselect, confirm });
+
+    const config = {
+      agents: {
+        defaults: {
+          models: {
+            // Legacy canonical storage alongside a new-style literal one.
+            "nvidia/nemotron-3-super-120b-a12b": {},
+            "anthropic/claude-sonnet-4-6": { alias: "sonnet" },
+          },
+        },
+      },
+    } as OpenClawConfig;
+
+    const result = await promptModelAllowlist({
+      config,
+      prompter,
+      preferredProvider: "nvidia",
+    });
+
+    // scopeKeys emits BOTH forms for literal-prefix providers.
+    expect(result.scopeKeys).toEqual(
+      expect.arrayContaining([
+        "nvidia/nemotron-3-super-120b-a12b",
+        "nvidia/nvidia/nemotron-3-super-120b-a12b",
+      ]),
+    );
+
+    const next = applyModelAllowlist(config, result.models ?? [], {
+      scopeKeys: result.scopeKeys,
+    });
+    const nextModels = next.agents?.defaults?.models ?? {};
+    expect(Object.keys(nextModels)).toEqual(["anthropic/claude-sonnet-4-6"]);
+    expect(nextModels["nvidia/nemotron-3-super-120b-a12b"]).toBeUndefined();
   });
 
   it("scopes the initial allowlist picker to the preferred provider", async () => {

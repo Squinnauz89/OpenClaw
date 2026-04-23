@@ -584,13 +584,22 @@ export async function promptDefaultModel(
   // initialValue must match an option's `value` for the picker to preselect
   // the configured row. When the resolved provider opts into literal-prefix
   // display, catalog rows use the literal `<provider>/<entry.id>` composition,
-  // so the canonical `configuredKey` no longer matches. Fall back to the
-  // literal form for those providers (matters most in `allowKeep: false` flows
-  // like NVIDIA's onboarding, where Enter would otherwise select the first
-  // catalog row instead of the configured default).
-  const configuredInitialValue = literalPrefixProviders.has(normalizeProviderId(resolved.provider))
-    ? `${resolved.provider}/${resolved.model}`
-    : configuredKey;
+  // so the canonical `configuredKey` no longer matches. Map the configured
+  // canonical key to the catalog entry's literal display form (handles both
+  // literal-stored and legacy canonical-stored configs, since both collapse
+  // to the same `modelKey` and so match the same catalog row). Matters most
+  // in `allowKeep: false` flows like NVIDIA's onboarding.
+  const configuredInitialValue = (() => {
+    if (!literalPrefixProviders.has(normalizeProviderId(resolved.provider))) {
+      return configuredKey;
+    }
+    const matchingEntry = filteredModels.find(
+      (entry) => modelKey(entry.provider, entry.id) === configuredKey,
+    );
+    return matchingEntry
+      ? `${matchingEntry.provider}/${matchingEntry.id}`
+      : `${resolved.provider}/${resolved.model}`;
+  })();
   let initialValue: string | undefined = allowKeep
     ? KEEP_VALUE
     : configuredInitialValue || undefined;
@@ -734,17 +743,21 @@ export async function promptModelAllowlist(params: {
     env: undefined,
   });
   // scopeKeys drives both the deselect-and-clear path in applyModelAllowlist
-  // and the supplemental-row dedupe below. Keep it in the same key space as
-  // the option values so stored literal refs (e.g. `nvidia/nvidia/...`) are
-  // correctly matched for clearing, not left orphaned.
+  // and the supplemental-row dedupe below. For literal-prefix providers,
+  // emit BOTH canonical and literal forms: new configs store the literal
+  // ref (`nvidia/nvidia/...`) and legacy/manual configs may still hold the
+  // canonical ref (`nvidia/...`). A scoped clear must remove either variant.
   const scopeKeys = allowedKeySet
     ? allowedKeys
     : preferredProvider
-      ? filteredCatalog.map((entry) =>
-          literalPrefixProviders.has(normalizeProviderId(entry.provider))
-            ? `${entry.provider}/${entry.id}`
-            : modelKey(entry.provider, entry.id),
-        )
+      ? filteredCatalog.flatMap((entry) => {
+          const canonical = modelKey(entry.provider, entry.id);
+          if (!literalPrefixProviders.has(normalizeProviderId(entry.provider))) {
+            return [canonical];
+          }
+          const literal = `${entry.provider}/${entry.id}`;
+          return canonical === literal ? [canonical] : [canonical, literal];
+        })
       : undefined;
   for (const entry of filteredCatalog) {
     addModelSelectOption({
