@@ -179,15 +179,17 @@ export function resolveIncompleteTurnPayloadText(params: {
     return null;
   }
 
-  const stopReason = params.attempt.lastAssistant?.stopReason;
   // If the assistant already delivered user-visible content via a messaging
-  // tool during this turn and ended cleanly (stopReason=stop), do not surface
-  // an incomplete-turn warning. The user has received the reply; a follow-up
-  // "couldn't generate a response" bubble is a false positive. Provider-side
-  // failures (stopReason=error, toolUse interruption) still fall through to
-  // the normal incomplete-turn paths below; tool-error cases are already
-  // handled by the lastToolError early return above.
-  if (params.attempt.didSendViaMessagingTool && stopReason === "stop") {
+  // tool during this turn, suppress the incomplete-turn warning unless:
+  // - stopReason is "error" (real provider failure — must surface for auth profile
+  //   cooldown), or
+  // - stopReason is "toolUse" (turn interrupted mid-tool-chain — must surface the
+  //   side-effect warning even though a message was sent).
+  if (
+    params.attempt.didSendViaMessagingTool &&
+    params.attempt.lastAssistant?.stopReason !== "error" &&
+    params.attempt.lastAssistant?.stopReason !== "toolUse"
+  ) {
     return null;
   }
   const incompleteTerminalAssistant = isIncompleteTerminalAssistantTurn({
@@ -205,7 +207,7 @@ export function resolveIncompleteTurnPayloadText(params: {
     !incompleteTerminalAssistant &&
     !reasoningOnlyAssistant &&
     !emptyResponseAssistant &&
-    stopReason !== "error"
+    params.attempt.lastAssistant?.stopReason !== "error"
   ) {
     return null;
   }
