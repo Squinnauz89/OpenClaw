@@ -49,12 +49,10 @@ export function parseCardKitError(raw: unknown): CardKitApiErrorData | null {
   // Try to parse as JSON first (structured error envelope)
   const parsed = tryParseJson(msg);
   if (parsed) {
-    const rec = parsed as Record<string, unknown>;
-    const data = typeof rec.data === "object" && rec.data != null ? rec.data as Record<string, unknown> : undefined;
     return {
-      code: typeof rec.code === "number" ? rec.code : undefined,
-      errCode: typeof data?.code === "number" ? data.code : undefined,
-      msg: (data?.msg ?? rec.msg) as unknown as string | undefined,
+      code: numField(parsed, "code"),
+      errCode: numField(parsed, "data", "code"),
+      msg: strField(parsed, "data", "msg") || strField(parsed, "msg") || undefined,
     };
   }
 
@@ -87,13 +85,34 @@ export function isCardRateLimitError(err: unknown): boolean {
 
 // ── Internal helpers ────────────────────────────────────────────
 
+// ── Type-safe field extractors (no `as` assertions) ─────────
+
+function numField(obj: Record<string, unknown>, ...keys: string[]): number | undefined {
+  let cur: unknown = obj;
+  for (const k of keys) {
+    if (cur == null || typeof cur !== "object") return undefined;
+    cur = (cur as Record<string, unknown>)[k];
+  }
+  return typeof cur === "number" ? cur : undefined;
+}
+
+function strField(obj: Record<string, unknown>, ...keys: string[]): string | undefined {
+  let cur: unknown = obj;
+  for (const k of keys) {
+    if (cur == null || typeof cur !== "object") return undefined;
+    cur = (cur as Record<string, unknown>)[k];
+  }
+  return typeof cur === "string" ? cur : undefined;
+}
+
 function tryParseJson(s: string): Record<string, unknown> | null {
-  // Feishu SDK errors often look like: "Feishu card send failed: {...}"
-  // Try to extract the JSON portion.
   const jsonMatch = s.match(/\{[\s\S]*\}$/);
   if (!jsonMatch) { return null; }
   try {
-    return JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- JSON.parse returns any
+    const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
+    if (parsed != null && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+    return null;
   } catch {
     return null;
   }
