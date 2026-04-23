@@ -62,11 +62,10 @@ export function createGatewayAuxHandlers(params: {
         nextSharedGatewaySessionGeneration,
       );
       if (previousSharedGatewaySessionGeneration !== nextSharedGatewaySessionGeneration) {
-        const warn = params.log.warn;
         disconnectStaleSharedGatewayAuthClients({
           clients: params.clients,
           expectedGeneration: nextSharedGatewaySessionGeneration,
-          logger: warn ? { warn } : undefined,
+          logger: params.log.warn ? { warn: (m: string) => params.log.warn!(m) } : undefined,
         });
       }
       return { warningCount: prepared.warnings.length };
