@@ -231,6 +231,7 @@ describe("web outbound", () => {
 
     await sendMessageWhatsApp("+1555", "voice override", {
       verbose: false,
+      cfg: WHATSAPP_TEST_CFG,
       mediaUrl: "/tmp/voice.ogg",
       audioAsVoice: true,
     });
@@ -255,6 +256,7 @@ describe("web outbound", () => {
 
     await sendMessageWhatsApp("+1555", "voice null content type", {
       verbose: false,
+      cfg: WHATSAPP_TEST_CFG,
       mediaUrl: "/tmp/voice.ogg",
       audioAsVoice: true,
     });
@@ -278,6 +280,7 @@ describe("web outbound", () => {
 
     await sendMessageWhatsApp("+1555", "voice crlf", {
       verbose: false,
+      cfg: WHATSAPP_TEST_CFG,
       mediaUrl: "/tmp/voice.ogg",
       audioAsVoice: true,
     });
@@ -301,6 +304,7 @@ describe("web outbound", () => {
 
     await sendMessageWhatsApp("+1555", "img cap", {
       verbose: false,
+      cfg: WHATSAPP_TEST_CFG,
       mediaUrl: "/tmp/photo.png",
     });
 
@@ -318,6 +322,7 @@ describe("web outbound", () => {
 
     await sendMessageWhatsApp("+1555", "doc cap", {
       verbose: false,
+      cfg: WHATSAPP_TEST_CFG,
       mediaUrl: "/tmp/report.pdf",
     });
 
@@ -337,6 +342,7 @@ describe("web outbound", () => {
 
     await sendMessageWhatsApp("+1555", "doc", {
       verbose: false,
+      cfg: WHATSAPP_TEST_CFG,
       mediaUrl: "/tmp/file.pdf",
       audioAsVoice: true,
     });
@@ -357,6 +363,7 @@ describe("web outbound", () => {
 
     await sendMessageWhatsApp("+1555", "doc voice", {
       verbose: false,
+      cfg: WHATSAPP_TEST_CFG,
       mediaUrl: "/tmp/voice.ogg",
     });
 

@@ -375,6 +375,7 @@ describe("deliverWebReply", () => {
         mimetype: "audio/ogg; codecs=opus",
         caption: "cap",
       }),
+      undefined,
     );
   });
 
@@ -405,6 +406,7 @@ describe("deliverWebReply", () => {
         mimetype: "application/octet-stream",
         caption: "cap",
       }),
+      undefined,
     );
   });
 
@@ -435,6 +437,7 @@ describe("deliverWebReply", () => {
         mimetype: "audio/ogg; codecs=opus",
         caption: "cap",
       }),
+      undefined,
     );
   });
 
@@ -464,6 +467,7 @@ describe("deliverWebReply", () => {
         mimetype: "image/jpeg",
         caption: "img cap",
       }),
+      undefined,
     );
   });
 
@@ -493,6 +497,7 @@ describe("deliverWebReply", () => {
         mimetype: "video/mp4",
         caption: "vid cap",
       }),
+      undefined,
     );
   });
 
@@ -523,6 +528,7 @@ describe("deliverWebReply", () => {
         mimetype: "application/octet-stream",
         caption: "doc cap",
       }),
+      undefined,
     );
   });
 
@@ -553,6 +559,7 @@ describe("deliverWebReply", () => {
         mimetype: "application/pdf",
         caption: "doc cap",
       }),
+      undefined,
     );
   });
 
@@ -614,6 +621,7 @@ describe("deliverWebReply", () => {
         mimetype: "application/octet-stream",
         caption: "cap",
       }),
+      undefined,
     );
   });
 
