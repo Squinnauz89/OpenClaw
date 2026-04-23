@@ -1,4 +1,5 @@
 import type { Api, Context, Model } from "@mariozechner/pi-ai";
+import { resolveAnthropicStoredThinkingSignature } from "./anthropic-stored-thinking-signature.js";
 
 type PendingToolCall = { id: string; name: string };
 
@@ -55,7 +56,8 @@ export function transformTransportMessages(
           }
           continue;
         }
-        if (isSameModel && block.thinkingSignature) {
+        const replaySig = resolveAnthropicStoredThinkingSignature(block);
+        if (isSameModel && replaySig) {
           content.push(block);
           continue;
         }
