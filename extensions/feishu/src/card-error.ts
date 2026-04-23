@@ -49,11 +49,12 @@ export function parseCardKitError(raw: unknown): CardKitApiErrorData | null {
   // Try to parse as JSON first (structured error envelope)
   const parsed = tryParseJson(msg);
   if (parsed) {
-    const p = parsed as { code?: unknown; data?: { code?: unknown; msg?: unknown }; msg?: unknown };
+    const rec = parsed as Record<string, unknown>;
+    const data = typeof rec.data === "object" && rec.data != null ? rec.data as Record<string, unknown> : undefined;
     return {
-      code: typeof p.code === "number" ? p.code as number : undefined,
-      errCode: typeof p.data?.code === "number" ? p.data.code as number : undefined,
-      msg: (p.data?.msg ?? p.msg) as string | undefined,
+      code: typeof rec.code === "number" ? rec.code : undefined,
+      errCode: typeof data?.code === "number" ? data.code : undefined,
+      msg: (data?.msg ?? rec.msg) as unknown as string | undefined,
     };
   }
 
