@@ -12,10 +12,6 @@ const resolvePluginConversationBindingApprovalMock = vi.hoisted(() => vi.fn());
 const buildPluginBindingResolvedTextMock = vi.hoisted(() => vi.fn(() => "Binding updated."));
 
 let registerSlackInteractionEvents: typeof import("./interactions.js").registerSlackInteractionEvents;
-let enqueueSystemEventSpy: ReturnType<typeof vi.spyOn>;
-let dispatchPluginInteractiveHandlerSpy: ReturnType<typeof vi.spyOn>;
-let resolvePluginConversationBindingApprovalSpy: ReturnType<typeof vi.spyOn>;
-let buildPluginBindingResolvedTextSpy: ReturnType<typeof vi.spyOn>;
 
 type RegisteredHandler = (args: {
   ack: () => Promise<void>;
@@ -170,38 +166,32 @@ describe("registerSlackInteractionEvents", () => {
     const channelRuntime = await import("openclaw/plugin-sdk/system-events");
     const pluginRuntime = await import("openclaw/plugin-sdk/plugin-runtime");
     const conversationBinding = await import("../../../../../src/plugins/conversation-binding.js");
-    enqueueSystemEventSpy = vi
-      .spyOn(channelRuntime, "enqueueSystemEvent")
-      .mockImplementation(((...args: Parameters<typeof channelRuntime.enqueueSystemEvent>) =>
-        (enqueueSystemEventMock as (...innerArgs: unknown[]) => boolean)(
-          ...args,
-        )) as typeof channelRuntime.enqueueSystemEvent);
-    dispatchPluginInteractiveHandlerSpy = vi
-      .spyOn(pluginRuntime, "dispatchPluginInteractiveHandler")
-      .mockImplementation(((
-        ...args: Parameters<typeof pluginRuntime.dispatchPluginInteractiveHandler>
-      ) =>
-        (dispatchPluginInteractiveHandlerMock as (...innerArgs: unknown[]) => Promise<unknown>)(
-          ...args,
-        )) as typeof pluginRuntime.dispatchPluginInteractiveHandler);
-    resolvePluginConversationBindingApprovalSpy = vi
-      .spyOn(conversationBinding, "resolvePluginConversationBindingApproval")
-      .mockImplementation(((
-        ...args: Parameters<typeof conversationBinding.resolvePluginConversationBindingApproval>
-      ) =>
-        (
-          resolvePluginConversationBindingApprovalMock as (
-            ...innerArgs: unknown[]
-          ) => Promise<unknown>
-        )(...args)) as typeof conversationBinding.resolvePluginConversationBindingApproval);
-    buildPluginBindingResolvedTextSpy = vi
-      .spyOn(conversationBinding, "buildPluginBindingResolvedText")
-      .mockImplementation(((
-        ...args: Parameters<typeof conversationBinding.buildPluginBindingResolvedText>
-      ) =>
-        (buildPluginBindingResolvedTextMock as (...innerArgs: unknown[]) => string)(
-          ...args,
-        )) as typeof conversationBinding.buildPluginBindingResolvedText);
+    vi.spyOn(channelRuntime, "enqueueSystemEvent").mockImplementation(((
+      ...args: Parameters<typeof channelRuntime.enqueueSystemEvent>
+    ) =>
+      (enqueueSystemEventMock as (...innerArgs: unknown[]) => boolean)(
+        ...args,
+      )) as typeof channelRuntime.enqueueSystemEvent);
+    vi.spyOn(pluginRuntime, "dispatchPluginInteractiveHandler").mockImplementation(((
+      ...args: Parameters<typeof pluginRuntime.dispatchPluginInteractiveHandler>
+    ) =>
+      (dispatchPluginInteractiveHandlerMock as (...innerArgs: unknown[]) => Promise<unknown>)(
+        ...args,
+      )) as typeof pluginRuntime.dispatchPluginInteractiveHandler);
+    vi.spyOn(conversationBinding, "resolvePluginConversationBindingApproval").mockImplementation(((
+      ...args: Parameters<typeof conversationBinding.resolvePluginConversationBindingApproval>
+    ) =>
+      (
+        resolvePluginConversationBindingApprovalMock as (
+          ...innerArgs: unknown[]
+        ) => Promise<unknown>
+      )(...args)) as typeof conversationBinding.resolvePluginConversationBindingApproval);
+    vi.spyOn(conversationBinding, "buildPluginBindingResolvedText").mockImplementation(((
+      ...args: Parameters<typeof conversationBinding.buildPluginBindingResolvedText>
+    ) =>
+      (buildPluginBindingResolvedTextMock as (...innerArgs: unknown[]) => string)(
+        ...args,
+      )) as typeof conversationBinding.buildPluginBindingResolvedText);
     ({ registerSlackInteractionEvents } = await import("./interactions.js"));
   });
 
