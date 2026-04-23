@@ -92,12 +92,14 @@ let resolveApiKeyForProvider: typeof import("./model-auth.js").resolveApiKeyForP
 let resolveAwsSdkEnvVarName: typeof import("./model-auth.js").resolveAwsSdkEnvVarName;
 let resolveModelAuthMode: typeof import("./model-auth.js").resolveModelAuthMode;
 let resolveUsableCustomProviderApiKey: typeof import("./model-auth.js").resolveUsableCustomProviderApiKey;
+let cliCredentials: typeof import("./cli-credentials.js");
 let clearRuntimeConfigSnapshot: typeof import("../config/config.js").clearRuntimeConfigSnapshot;
 let setRuntimeConfigSnapshot: typeof import("../config/config.js").setRuntimeConfigSnapshot;
 
 beforeAll(async () => {
   vi.resetModules();
   ({ clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } = await import("../config/config.js"));
+  cliCredentials = await import("./cli-credentials.js");
   ({
     applyAuthHeaderOverride,
     applyLocalNoAuthHeaderOverride,
@@ -208,6 +210,10 @@ describe("resolveAwsSdkEnvVarName", () => {
 });
 
 describe("resolveModelAuthMode", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("returns mixed when provider has both token and api key profiles", () => {
     const store: AuthProfileStore = {
       version: 1,
@@ -258,6 +264,18 @@ describe("resolveModelAuthMode", () => {
     expect(resolveModelAuthMode("aws-bedrock", undefined, { version: 1, profiles: {} })).toBe(
       "aws-sdk",
     );
+  });
+
+  it("returns oauth for codex when Codex CLI auth is available", () => {
+    vi.spyOn(cliCredentials, "readCodexCliCredentialsCached").mockReturnValue({
+      type: "oauth",
+      provider: "openai-codex",
+      access: "token",
+      refresh: "refresh",
+      expires: Date.now() + 60_000,
+    });
+
+    expect(resolveModelAuthMode("codex", undefined, { version: 1, profiles: {} })).toBe("oauth");
   });
 });
 
@@ -328,7 +346,7 @@ describe("resolveUsableCustomProviderApiKey", () => {
     expect(resolved).toBeNull();
   });
 
-  it("does not treat the Vertex ADC marker as a usable models.json credential", () => {
+  it("treats the Vertex ADC marker as a non-secret models.json credential marker", () => {
     const resolved = resolveUsableCustomProviderApiKey({
       cfg: {
         models: {
@@ -343,7 +361,10 @@ describe("resolveUsableCustomProviderApiKey", () => {
       },
       provider: "anthropic-vertex",
     });
-    expect(resolved).toBeNull();
+    expect(resolved).toEqual({
+      apiKey: GCP_VERTEX_CREDENTIALS_MARKER,
+      source: "models.json",
+    });
   });
 
   it("resolves known env marker names from process env for custom providers", () => {
