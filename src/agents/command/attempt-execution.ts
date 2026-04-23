@@ -17,6 +17,7 @@ import { FailoverError } from "../failover-error.js";
 import { isCliProvider } from "../model-selection.js";
 import { prepareSessionManagerForRun } from "../pi-embedded-runner/session-manager-init.js";
 import { runEmbeddedPiAgent, type EmbeddedPiRunResult } from "../pi-embedded.js";
+import { resolveProviderIdForAuth } from "../provider-auth-aliases.js";
 import { buildWorkspaceSkillSnapshot } from "../skills.js";
 import { buildUsageWithNoCost } from "../stream-message-shared.js";
 import {
@@ -266,8 +267,16 @@ export function runAgentAttempt(params: {
     params.sessionEntry?.sessionId === params.sessionId
       ? (params.sessionEntry.agentHarnessId ?? (params.sessionHasHistory ? "pi" : undefined))
       : undefined;
+  const providerAuthKey = resolveProviderIdForAuth(params.providerOverride, {
+    config: params.cfg,
+    workspaceDir: params.workspaceDir,
+  });
+  const authProfileProviderKey = resolveProviderIdForAuth(params.authProfileProvider, {
+    config: params.cfg,
+    workspaceDir: params.workspaceDir,
+  });
   const authProfileId =
-    params.providerOverride === params.authProfileProvider
+    providerAuthKey === authProfileProviderKey
       ? params.sessionEntry?.authProfileOverride
       : undefined;
   if (isCliProvider(params.providerOverride, params.cfg)) {
