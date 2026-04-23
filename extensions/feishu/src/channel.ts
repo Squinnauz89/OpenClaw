@@ -81,28 +81,160 @@ function readFeishuMediaParam(params: Record<string, unknown>): string | undefin
   return media.trim() ? media : undefined;
 }
 
-function hasLegacyFeishuCardCommandValue(actionValue: unknown): boolean {
-  return (
-    isRecord(actionValue) &&
-    actionValue.oc !== FEISHU_CARD_INTERACTION_VERSION &&
-    (Boolean(typeof actionValue.command === "string" && actionValue.command.trim()) ||
-      Boolean(typeof actionValue.text === "string" && actionValue.text.trim()))
-  );
-}
+const FEISHU_CARD_SCAN_MAX_DEPTH = 50;
+const FEISHU_CARD_SCAN_MAX_NODES = 10_000;
 
-function containsLegacyFeishuCardCommandValue(node: unknown): boolean {
-  if (Array.isArray(node)) {
-    return node.some((item) => containsLegacyFeishuCardCommandValue(item));
-  }
-  if (!isRecord(node)) {
+function isStructuredFeishuCardActionValue(actionValue: unknown): boolean {
+  if (!isRecord(actionValue) || actionValue.oc !== FEISHU_CARD_INTERACTION_VERSION) {
     return false;
   }
+  if (!isRecord(actionValue.c)) {
+    return false;
+  }
+  if (typeof actionValue.c.u !== "string" || !actionValue.c.u.trim()) {
+    return false;
+  }
+  if (typeof actionValue.c.h !== "string" || !actionValue.c.h.trim()) {
+    return false;
+  }
+  return Number.isFinite(actionValue.c.e);
+}
 
-  if (node.tag === "button" && hasLegacyFeishuCardCommandValue(node.value)) {
-    return true;
+function containsUnstructuredFeishuCardActionValue(root: unknown): boolean {
+  const stack: Array<{
+    value: unknown;
+    depth: number;
+    withinOverflowOptions: boolean;
+    withinActionItems: boolean;
+  }> = [
+    {
+      value: root,
+      depth: 0,
+      withinOverflowOptions: false,
+      withinActionItems: false,
+    },
+  ];
+  const seen = new Set<object>();
+  let visited = 0;
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current) {
+      continue;
+    }
+
+    const { value, depth, withinOverflowOptions, withinActionItems } = current;
+    visited += 1;
+    if (visited > FEISHU_CARD_SCAN_MAX_NODES || depth > FEISHU_CARD_SCAN_MAX_DEPTH) {
+      throw new Error("Feishu card payload is too large or deeply nested.");
+    }
+
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        stack.push({
+          value: item,
+          depth: depth + 1,
+          withinOverflowOptions,
+          withinActionItems,
+        });
+      }
+      continue;
+    }
+
+    if (!isRecord(value)) {
+      continue;
+    }
+    if (seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+
+    const hasActionValue =
+      (withinActionItems || withinOverflowOptions) && "value" in value && value.value !== undefined;
+    if (hasActionValue && !isStructuredFeishuCardActionValue(value.value)) {
+      return true;
+    }
+
+    for (const [key, child] of Object.entries(value)) {
+      stack.push({
+        value: child,
+        depth: depth + 1,
+        withinOverflowOptions: value.tag === "overflow" && key === "options",
+        withinActionItems: value.tag === "action" && key === "actions",
+      });
+    }
   }
 
-  return Object.values(node).some((value) => containsLegacyFeishuCardCommandValue(value));
+  return false;
+}
+
+function normalizeFeishuCardPayload(
+  card: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!card) {
+    return undefined;
+  }
+
+  const visited = { count: 0 };
+  const normalized = normalizeFeishuCardNode(card, 0, visited);
+  if (!isRecord(normalized) || Object.keys(normalized).length === 0) {
+    return undefined;
+  }
+  return normalized;
+}
+
+function normalizeFeishuCardNode(
+  value: unknown,
+  depth: number,
+  visited: { count: number },
+): unknown {
+  visited.count += 1;
+  if (visited.count > FEISHU_CARD_SCAN_MAX_NODES || depth > FEISHU_CARD_SCAN_MAX_DEPTH) {
+    throw new Error("Feishu card payload is too large or deeply nested.");
+  }
+
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    (typeof value === "number" && Number.isFinite(value))
+  ) {
+    return value;
+  }
+
+  if (Array.isArray(value)) {
+    const normalizedArray = value.map((item) => {
+      const normalizedItem = normalizeFeishuCardNode(item, depth + 1, visited);
+      return normalizedItem === undefined ? null : normalizedItem;
+    });
+    return normalizedArray;
+  }
+
+  if (!isRecord(value)) {
+    return undefined;
+  }
+
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    return undefined;
+  }
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const normalizedRecord: Record<string, unknown> = {};
+  for (const [key, descriptor] of Object.entries(descriptors)) {
+    if ("get" in descriptor || "set" in descriptor) {
+      return undefined;
+    }
+    const normalizedChild = normalizeFeishuCardNode(descriptor.value, depth + 1, visited);
+    if (normalizedChild !== undefined) {
+      normalizedRecord[key] = normalizedChild;
+    }
+  }
+  return normalizedRecord;
+}
+
+function isValidFeishuCard(card: Record<string, unknown> | undefined): boolean {
+  return Boolean(card && Object.keys(card).length > 0);
 }
 
 const meta: ChannelMeta = {
@@ -695,13 +827,18 @@ export const feishuPlugin: ChannelPlugin<ResolvedFeishuAccount, FeishuProbeResul
             const presentation = normalizeMessagePresentation(ctx.params.presentation);
             const text = readFirstString(ctx.params, ["text", "message"]);
             const mediaUrl = readFeishuMediaParam(ctx.params);
-            const card = presentation
-              ? buildFeishuPresentationCard({ presentation, fallbackText: text })
-              : undefined;
-            if (card && mediaUrl) {
+            const rawCard =
+              presentation !== undefined
+                ? buildFeishuPresentationCard({ presentation, fallbackText: text })
+                : isRecord(ctx.params.card)
+                  ? ctx.params.card
+                  : undefined;
+            const card = normalizeFeishuCardPayload(rawCard);
+            const hasValidCard = isValidFeishuCard(card);
+            if (hasValidCard && mediaUrl) {
               throw new Error(`Feishu ${ctx.action} does not support card with media.`);
             }
-            if (!card && !text && !mediaUrl) {
+            if (!hasValidCard && !text && !mediaUrl) {
               throw new Error(`Feishu ${ctx.action} requires text/message, media, or card.`);
             }
             const runtime = await loadFeishuChannelRuntime();
@@ -711,16 +848,14 @@ export const feishuPlugin: ChannelPlugin<ResolvedFeishuAccount, FeishuProbeResul
             }
             const sendMedia = maybeSendMedia;
             let result;
-            if (card) {
-              if (containsLegacyFeishuCardCommandValue(card)) {
-                throw new Error(
-                  "Feishu card buttons that trigger text or commands must use structured interaction envelopes.",
-                );
+            if (hasValidCard) {
+              if (containsUnstructuredFeishuCardActionValue(card)) {
+                throw new Error("Feishu card actions must use structured interaction envelopes.");
               }
               result = await runtime.sendCardFeishu({
                 cfg: ctx.cfg,
                 to,
-                card,
+                card: card!,
                 accountId: ctx.accountId ?? undefined,
                 replyToMessageId,
                 replyInThread: ctx.action === "thread-reply",
@@ -787,16 +922,15 @@ export const feishuPlugin: ChannelPlugin<ResolvedFeishuAccount, FeishuProbeResul
               throw new Error("Feishu edit requires messageId.");
             }
             const text = readFirstString(ctx.params, ["text", "message"]);
-            const card =
-              ctx.params.card && typeof ctx.params.card === "object"
-                ? (ctx.params.card as Record<string, unknown>)
-                : undefined;
+            const rawCard = isRecord(ctx.params.card) ? ctx.params.card : undefined;
+            const card = normalizeFeishuCardPayload(rawCard);
+            const hasValidCard = isValidFeishuCard(card);
             const { editMessageFeishu } = await loadFeishuChannelRuntime();
             const result = await editMessageFeishu({
               cfg: ctx.cfg,
               messageId,
               text,
-              card,
+              card: hasValidCard ? card : undefined,
               accountId: ctx.accountId ?? undefined,
             });
             return jsonActionResult({
