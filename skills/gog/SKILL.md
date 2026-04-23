@@ -1,6 +1,6 @@
 ---
 name: gog
-description: Google Workspace CLI for Gmail, Calendar, Drive, Contacts, Sheets, and Docs.
+description: Google Workspace CLI for Gmail, Calendar, Drive, Contacts, Sheets, Docs, and Tasks.
 homepage: https://gogcli.sh
 metadata:
   {
@@ -24,12 +24,12 @@ metadata:
 
 # gog
 
-Use `gog` for Gmail/Calendar/Drive/Contacts/Sheets/Docs. Requires OAuth setup.
+Use `gog` for Gmail/Calendar/Drive/Contacts/Sheets/Docs/Tasks. Requires OAuth setup.
 
 Setup (once)
 
 - `gog auth credentials /path/to/client_secret.json`
-- `gog auth add you@gmail.com --services gmail,calendar,drive,contacts,docs,sheets`
+- `gog auth add you@gmail.com --services gmail,calendar,drive,contacts,docs,sheets,tasks`
 - `gog auth list`
 
 Common commands
@@ -57,6 +57,14 @@ Common commands
 - Sheets metadata: `gog sheets metadata <sheetId> --json`
 - Docs export: `gog docs export <docId> --format txt --out /tmp/doc.txt`
 - Docs cat: `gog docs cat <docId>`
+- Tasks list tasklists: `gog tasks lists list --json`
+- Tasks list: `gog tasks list <tasklistId> --json`
+- Tasks add: `gog tasks add <tasklistId> --title "Title" --notes "Description" --due 2026-04-26`
+- Tasks update: `gog tasks update <tasklistId> <taskId> --title "New title" --status completed`
+- Tasks done: `gog tasks done <tasklistId> <taskId>`
+- Tasks undo: `gog tasks undo <tasklistId> <taskId>`
+- Tasks delete: `gog tasks delete <tasklistId> <taskId>`
+- Tasks clear done: `gog tasks clear <tasklistId>`
 
 Calendar Colors
 
@@ -100,6 +108,7 @@ Email Formatting
   ```
 
 - Example (HTML list):
+
   ```bash
   gog gmail send --to recipient@example.com \
     --subject "Meeting Follow-up" \
