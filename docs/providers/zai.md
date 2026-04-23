@@ -12,11 +12,11 @@ Z.AI is the API platform for **GLM** models. It provides REST APIs for GLM and u
 for authentication. Create your API key in the Z.AI console. OpenClaw uses the `zai` provider
 with a Z.AI API key.
 
-| Property | Value |
-| --- | --- |
-| Provider | `zai` |
-| Auth | `ZAI_API_KEY` |
-| API | Z.AI Chat Completions (Bearer auth) |
+| Property | Value                               |
+| -------- | ----------------------------------- |
+| Provider | `zai`                               |
+| Auth     | `ZAI_API_KEY`                       |
+| API      | Z.AI Chat Completions (Bearer auth) |
 
 ## GLM models (naming + quick notes)
 
