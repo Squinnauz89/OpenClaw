@@ -295,6 +295,49 @@ export function promoteThinkingTagsToBlocks(message: AssistantMessage): void {
   message.content = next;
 }
 
+/**
+ * Strip `<think>` / `<final>` wrapper tags from text content blocks in an
+ * assistant message so they do not leak into the persisted session transcript.
+ * The streaming path strips these live via `stripBlockTags`, but the stored
+ * message retains the raw LLM output; when the UI rehydrates from storage the
+ * tags reappear. Reuses the canonical `stripReasoningTagsFromText` helper so
+ * the persistence side matches streaming behavior, including code-span
+ * preservation. Runs after `promoteThinkingTagsToBlocks` as a safety net for
+ * the cases where that helper bails (preamble text, unbalanced tags, or a
+ * pre-existing native thinking block). Mutates in place.
+ */
+export function stripReasoningTagsFromMessage(message: AssistantMessage): void {
+  if (!Array.isArray(message.content)) {
+    return;
+  }
+  let changed = false;
+  for (const block of message.content) {
+    if (!block || typeof block !== "object" || block.type !== "text") {
+      continue;
+    }
+    if (typeof block.text !== "string") {
+      continue;
+    }
+    const stripped = stripReasoningTagsFromText(block.text, { mode: "strict", trim: "none" });
+    if (stripped !== block.text) {
+      block.text = stripped;
+      changed = true;
+    }
+  }
+  if (changed) {
+    message.content = message.content.filter(
+      (block) =>
+        !(
+          block &&
+          typeof block === "object" &&
+          block.type === "text" &&
+          typeof block.text === "string" &&
+          !block.text.trim()
+        ),
+    );
+  }
+}
+
 export function extractThinkingFromTaggedText(text: string): string {
   if (!text) {
     return "";
