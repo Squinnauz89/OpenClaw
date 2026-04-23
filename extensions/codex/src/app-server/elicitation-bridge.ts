@@ -198,9 +198,10 @@ async function requestPluginApprovalOutcome(params: {
       return "unavailable";
     }
 
-    const decision = Object.prototype.hasOwnProperty.call(requestResult, "decision")
-      ? requestResult.decision
-      : await waitForPluginApprovalDecision({ approvalId, signal: params.signal });
+    const decision =
+      requestResult.decision === null
+        ? null
+        : await waitForPluginApprovalDecision({ approvalId, signal: params.signal });
     return mapExecDecisionToOutcome(decision);
   } catch {
     return params.signal?.aborted ? "cancelled" : "denied";
