@@ -1579,3 +1579,4 @@ describe("image tool response validation", () => {
     expect(__testing.hasImageReasoningOnlyResponse(message as never)).toBe(false);
   });
 });
+
