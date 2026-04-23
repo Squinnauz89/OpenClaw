@@ -521,7 +521,10 @@ export async function dispatchReplyFromConfig(
         case "handled": {
           markIdle("plugin_binding_dispatch");
           recordProcessed("completed", { reason: "plugin-bound-handled" });
-          return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+          // The plugin claimed this message and will respond asynchronously.
+          // Return queuedFinal: true so channel handlers do not fire a silent-reply
+          // fallback before the plugin's async response arrives.
+          return { queuedFinal: true, counts: dispatcher.getQueuedCounts() };
         }
         case "missing_plugin":
         case "no_handler": {
