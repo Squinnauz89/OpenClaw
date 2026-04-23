@@ -474,6 +474,59 @@ describe("openai image generation provider", () => {
     expect((call.headers as Headers).get("api-key")).toBeNull();
   });
 
+  it("labels returned images as JPEG when outputFormat=jpeg was requested", async () => {
+    mockGeneratedPngResponse();
+
+    const provider = buildOpenAIImageGenerationProvider();
+    const result = await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2",
+      prompt: "A JPEG render",
+      cfg: {},
+      outputFormat: "jpeg",
+    });
+
+    expect(result.images).toHaveLength(1);
+    const [image] = result.images;
+    expect(image?.mimeType).toBe("image/jpeg");
+    expect(image?.fileName?.endsWith(".jpg")).toBe(true);
+  });
+
+  it("labels returned images as WebP when outputFormat=webp was requested", async () => {
+    mockGeneratedPngResponse();
+
+    const provider = buildOpenAIImageGenerationProvider();
+    const result = await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2",
+      prompt: "A WebP render",
+      cfg: {},
+      outputFormat: "webp",
+    });
+
+    expect(result.images).toHaveLength(1);
+    const [image] = result.images;
+    expect(image?.mimeType).toBe("image/webp");
+    expect(image?.fileName?.endsWith(".webp")).toBe(true);
+  });
+
+  it("defaults returned images to PNG when outputFormat is not supplied", async () => {
+    mockGeneratedPngResponse();
+
+    const provider = buildOpenAIImageGenerationProvider();
+    const result = await provider.generateImage({
+      provider: "openai",
+      model: "gpt-image-2",
+      prompt: "Default format",
+      cfg: {},
+    });
+
+    expect(result.images).toHaveLength(1);
+    const [image] = result.images;
+    expect(image?.mimeType).toBe("image/png");
+    expect(image?.fileName?.endsWith(".png")).toBe(true);
+  });
+
   it("forwards edit count, custom size, and multiple input images", async () => {
     mockGeneratedPngResponse();
 
