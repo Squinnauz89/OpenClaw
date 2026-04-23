@@ -6,30 +6,57 @@ import {
   resolveActiveMemoryBackendConfig,
 } from "../plugins/memory-runtime.js";
 
+const QMD_STARTUP_INIT_LABEL = "qmd memory startup initialization";
+const BUILTIN_LOCAL_PREWARM_LABEL = "builtin local memory startup prewarm";
+
 export async function startGatewayMemoryBackend(params: {
   cfg: OpenClawConfig;
   log: { info?: (msg: string) => void; warn: (msg: string) => void };
 }): Promise<void> {
   const agentIds = listAgentIds(params.cfg);
   for (const agentId of agentIds) {
-    if (!resolveMemorySearchConfig(params.cfg, agentId)) {
+    const memorySearchConfig = resolveMemorySearchConfig(params.cfg, agentId);
+    if (!memorySearchConfig) {
       continue;
     }
     const resolved = resolveActiveMemoryBackendConfig({ cfg: params.cfg, agentId });
     if (!resolved) {
       continue;
     }
-    if (resolved.backend !== "qmd" || !resolved.qmd) {
+
+    const shouldInitializeQmd = resolved.backend === "qmd" && Boolean(resolved.qmd);
+    const shouldPrewarmBuiltinLocal =
+      resolved.backend === "builtin" && memorySearchConfig.provider === "local";
+    if (!shouldInitializeQmd && !shouldPrewarmBuiltinLocal) {
       continue;
     }
 
     const { manager, error } = await getActiveMemorySearchManager({ cfg: params.cfg, agentId });
     if (!manager) {
       params.log.warn(
-        `qmd memory startup initialization failed for agent "${agentId}": ${error ?? "unknown error"}`,
+        `${shouldInitializeQmd ? QMD_STARTUP_INIT_LABEL : BUILTIN_LOCAL_PREWARM_LABEL} failed for agent "${agentId}": ${error ?? "unknown error"}`,
       );
       continue;
     }
-    params.log.info?.(`qmd memory startup initialization armed for agent "${agentId}"`);
+
+    if (shouldInitializeQmd) {
+      params.log.info?.(`${QMD_STARTUP_INIT_LABEL} armed for agent "${agentId}"`);
+      continue;
+    }
+
+    try {
+      const probe = await manager.probeEmbeddingAvailability();
+      if (!probe.ok) {
+        params.log.warn(
+          `${BUILTIN_LOCAL_PREWARM_LABEL} failed for agent "${agentId}": ${probe.error ?? "unknown error"}`,
+        );
+        continue;
+      }
+      params.log.info?.(`${BUILTIN_LOCAL_PREWARM_LABEL} completed for agent "${agentId}"`);
+    } catch (err) {
+      params.log.warn(
+        `${BUILTIN_LOCAL_PREWARM_LABEL} failed for agent "${agentId}": ${String(err)}`,
+      );
+    }
   }
 }
