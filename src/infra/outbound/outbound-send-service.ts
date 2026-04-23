@@ -8,8 +8,15 @@ import { appendAssistantMessageToSessionTranscript } from "../../config/sessions
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import type { OutboundMediaAccess, OutboundMediaReadFile } from "../../media/load-options.js";
 import { resolveAgentScopedOutboundMediaAccess } from "../../media/read-capability.js";
-import type { GatewayClientMode, GatewayClientName } from "../../utils/message-channel.js";
+import { normalizeOptionalString } from "../../shared/string-coerce.js";
+import {
+  GATEWAY_CLIENT_MODES,
+  GATEWAY_CLIENT_NAMES,
+  type GatewayClientMode,
+  type GatewayClientName,
+} from "../../utils/message-channel.js";
 import { throwIfAborted } from "./abort.js";
+import { resolveOutboundChannelPlugin } from "./channel-resolution.js";
 import type { OutboundSendDeps } from "./deliver.js";
 import type { MessagePollResult, MessageSendResult } from "./message.js";
 import { sendMessage, sendPoll } from "./message.js";
@@ -54,8 +61,56 @@ export type OutboundSendContext = {
 type PluginHandledResult = {
   handledBy: "plugin";
   payload: unknown;
-  toolResult: AgentToolResult<unknown>;
+  toolResult?: AgentToolResult<unknown>;
 };
+
+let messageGatewayRuntimePromise: Promise<typeof import("./message.gateway.runtime.js")> | null =
+  null;
+
+function loadMessageGatewayRuntime() {
+  messageGatewayRuntimePromise ??= import("./message.gateway.runtime.js");
+  return messageGatewayRuntimePromise;
+}
+
+function resolveGatewayOptions(gateway?: OutboundGatewayContext) {
+  return {
+    url: gateway?.url,
+    token: gateway?.token,
+    timeoutMs:
+      typeof gateway?.timeoutMs === "number" && Number.isFinite(gateway.timeoutMs)
+        ? Math.max(1, Math.floor(gateway.timeoutMs))
+        : 10_000,
+    clientName: gateway?.clientName ?? GATEWAY_CLIENT_NAMES.CLI,
+    clientDisplayName: gateway?.clientDisplayName,
+    mode: gateway?.mode ?? GATEWAY_CLIENT_MODES.CLI,
+  } as const;
+}
+
+async function callGatewayMessageAction<T>(params: {
+  gateway?: OutboundGatewayContext;
+  actionParams: Record<string, unknown>;
+}): Promise<T> {
+  const { callGatewayLeastPrivilege } = await loadMessageGatewayRuntime();
+  const gateway = resolveGatewayOptions(params.gateway);
+  return await callGatewayLeastPrivilege<T>({
+    url: gateway.url,
+    token: gateway.token,
+    method: "message.action",
+    params: params.actionParams,
+    timeoutMs: gateway.timeoutMs,
+    clientName: gateway.clientName,
+    clientDisplayName: gateway.clientDisplayName,
+    mode: gateway.mode,
+  });
+}
+
+async function resolveGatewayActionIdempotencyKey(idempotencyKey?: string): Promise<string> {
+  if (idempotencyKey) {
+    return idempotencyKey;
+  }
+  const { randomIdempotencyKey } = await loadMessageGatewayRuntime();
+  return randomIdempotencyKey();
+}
 
 function collectActionMediaSources(params: Record<string, unknown>): string[] {
   const sources: string[] = [];
@@ -75,6 +130,41 @@ async function tryHandleWithPluginAction(params: {
 }): Promise<PluginHandledResult | null> {
   if (params.ctx.dryRun) {
     return null;
+  }
+  const plugin = resolveOutboundChannelPlugin({
+    channel: params.ctx.channel,
+    cfg: params.ctx.cfg,
+  });
+  const executionMode =
+    plugin?.actions?.resolveExecutionMode?.({ action: params.action }) ?? "local";
+  if (executionMode === "gateway" && params.ctx.gateway) {
+    try {
+      const payload = await callGatewayMessageAction<unknown>({
+        gateway: params.ctx.gateway,
+        actionParams: {
+          channel: params.ctx.channel,
+          action: params.action,
+          params: params.ctx.params,
+          accountId: params.ctx.accountId ?? undefined,
+          requesterSenderId: params.ctx.requesterSenderId,
+          senderIsOwner: params.ctx.senderIsOwner,
+          sessionKey: params.ctx.sessionKey,
+          sessionId: params.ctx.sessionId,
+          agentId: params.ctx.agentId,
+          toolContext: params.ctx.toolContext,
+          idempotencyKey: await resolveGatewayActionIdempotencyKey(
+            normalizeOptionalString(params.ctx.params.idempotencyKey),
+          ),
+        },
+      });
+      await params.onHandled?.();
+      return {
+        handledBy: "plugin",
+        payload,
+      };
+    } catch {
+      // Preserve standalone CLI behavior if the gateway is unavailable.
+    }
   }
   const mediaAccess = resolveAgentScopedOutboundMediaAccess({
     cfg: params.ctx.cfg,
