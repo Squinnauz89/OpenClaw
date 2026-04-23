@@ -166,6 +166,16 @@ export function setGatewaySubagentRuntime(subagent: PluginRuntime["subagent"]): 
 }
 
 /**
+ * Read the process-global gateway subagent runtime.
+ * Used by gateway-owned background work (for example memory-core dreaming)
+ * to recover from request-scoped runtimes that intentionally throw outside a
+ * live request scope.
+ */
+export function getGatewaySubagentRuntime(): PluginRuntime["subagent"] | undefined {
+  return gatewaySubagentState.subagent;
+}
+
+/**
  * Reset the process-global gateway subagent runtime.
  * Used by tests to avoid leaking gateway state across module reloads.
  */

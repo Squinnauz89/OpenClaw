@@ -9,6 +9,9 @@ export {
   resolveRuntimeEnvWithUnavailableExit,
 } from "./runtime-logger.js";
 export {
+  getGatewaySubagentRuntime,
+} from "../plugins/runtime/index.js";
+export {
   danger,
   info,
   isVerbose,
