@@ -54,8 +54,17 @@ export function parseCardKitError(raw: unknown): CardKitApiErrorData | null {
   if (axiosData) {
     return {
       code: numField(axiosData, "code"),
-      errCode: numField(axiosData, "data", "code") ?? numField(axiosData, "code"),
-      msg: strField(axiosData, "data", "msg") || strField(axiosData, "msg") || msg,
+      errCode:
+        numField(axiosData, "data", "code") ??
+        numField(axiosData, "data", "ErrCode") ??
+        numField(axiosData, "ErrCode") ??
+        numField(axiosData, "code"),
+      msg:
+        strField(axiosData, "data", "msg") ||
+        strField(axiosData, "data", "ErrMsg") ||
+        strField(axiosData, "msg") ||
+        strField(axiosData, "ErrMsg") ||
+        msg,
     };
   }
 
