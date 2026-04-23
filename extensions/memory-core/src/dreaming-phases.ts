@@ -29,6 +29,7 @@ import {
   readShortTermRecallEntries,
   recordDreamingPhaseSignals,
   recordShortTermRecalls,
+  isContaminatedDreamingSnippet,
   type ShortTermRecallEntry,
 } from "./short-term-promotion.js";
 
@@ -1337,6 +1338,25 @@ function dedupeEntries(entries: ShortTermRecallEntry[], threshold: number): Shor
   return deduped;
 }
 
+function shouldSuppressInlineDreamingBlockOnFallback(bodyLines: string[]): boolean {
+  const body = bodyLines.join("\n").trim();
+  if (!body) {
+    return false;
+  }
+  if (isContaminatedDreamingSnippet(body)) {
+    return true;
+  }
+  const hasReflectionMetadata =
+    /^### Reflections$/m.test(body) &&
+    /\bconfidence:\s*\d/i.test(body) &&
+    /\bevidence:\s*memory\//i.test(body);
+  const hasCandidateTruthMetadata =
+    /^### Possible Lasting Truths$/m.test(body) &&
+    /\bconfidence=\d/i.test(body) &&
+    /\bevidence=memory\//i.test(body);
+  return hasReflectionMetadata || hasCandidateTruthMetadata;
+}
+
 function buildLightDreamingBody(entries: ShortTermRecallEntry[]): string[] {
   if (entries.length === 0) {
     return ["- No notable updates."];
@@ -1526,10 +1546,30 @@ async function runLightDreaming(params: {
   );
   const capped = entries.slice(0, params.config.limit);
   const bodyLines = buildLightDreamingBody(capped);
+  let suppressInlineBody = false;
+  if (params.subagent && capped.length > 0) {
+    const themes = [...new Set(capped.flatMap((e) => e.conceptTags).filter(Boolean))];
+    const data: NarrativePhaseData = {
+      phase: "light",
+      snippets: capped.map((e) => e.snippet).filter(Boolean),
+      ...(themes.length > 0 ? { themes } : {}),
+    };
+    const narrativeResult = await generateAndAppendDreamNarrative({
+      subagent: params.subagent,
+      workspaceDir: params.workspaceDir,
+      data,
+      nowMs,
+      timezone: params.config.timezone,
+      logger: params.logger,
+    });
+    suppressInlineBody =
+      narrativeResult.fallbackUsed && shouldSuppressInlineDreamingBlockOnFallback(bodyLines);
+  }
   await writeDailyDreamingPhaseBlock({
     workspaceDir: params.workspaceDir,
     phase: "light",
     bodyLines,
+    inlineBodyLines: suppressInlineBody ? [] : bodyLines,
     nowMs,
     timezone: params.config.timezone,
     storage: params.config.storage,
@@ -1544,23 +1584,6 @@ async function runLightDreaming(params: {
     params.logger.info(
       `memory-core: light dreaming staged ${Math.min(entries.length, params.config.limit)} candidate(s) [workspace=${params.workspaceDir}].`,
     );
-  }
-  // Generate dream diary narrative from the staged entries.
-  if (params.subagent && capped.length > 0) {
-    const themes = [...new Set(capped.flatMap((e) => e.conceptTags).filter(Boolean))];
-    const data: NarrativePhaseData = {
-      phase: "light",
-      snippets: capped.map((e) => e.snippet).filter(Boolean),
-      ...(themes.length > 0 ? { themes } : {}),
-    };
-    await generateAndAppendDreamNarrative({
-      subagent: params.subagent,
-      workspaceDir: params.workspaceDir,
-      data,
-      nowMs,
-      timezone: params.config.timezone,
-      logger: params.logger,
-    });
   }
 }
 
@@ -1596,26 +1619,7 @@ async function runRemDreaming(params: {
     limit: params.config.limit,
     minPatternStrength: params.config.minPatternStrength,
   });
-  await writeDailyDreamingPhaseBlock({
-    workspaceDir: params.workspaceDir,
-    phase: "rem",
-    bodyLines: preview.bodyLines,
-    nowMs,
-    timezone: params.config.timezone,
-    storage: params.config.storage,
-  });
-  await recordDreamingPhaseSignals({
-    workspaceDir: params.workspaceDir,
-    phase: "rem",
-    keys: preview.candidateKeys,
-    nowMs,
-  });
-  if (params.config.enabled && entries.length > 0 && params.config.storage.mode !== "separate") {
-    params.logger.info(
-      `memory-core: REM dreaming wrote reflections from ${entries.length} recent memory trace(s) [workspace=${params.workspaceDir}].`,
-    );
-  }
-  // Generate dream diary narrative from REM reflections.
+  let suppressInlineBody = false;
   if (params.subagent && entries.length > 0) {
     const snippets = preview.candidateTruths.map((t) => t.snippet).filter(Boolean);
     const themes = preview.reflections.filter(
@@ -1632,7 +1636,7 @@ async function runRemDreaming(params: {
               .filter(Boolean),
       ...(themes.length > 0 ? { themes } : {}),
     };
-    await generateAndAppendDreamNarrative({
+    const narrativeResult = await generateAndAppendDreamNarrative({
       subagent: params.subagent,
       workspaceDir: params.workspaceDir,
       data,
@@ -1640,6 +1644,28 @@ async function runRemDreaming(params: {
       timezone: params.config.timezone,
       logger: params.logger,
     });
+    suppressInlineBody =
+      narrativeResult.fallbackUsed && shouldSuppressInlineDreamingBlockOnFallback(preview.bodyLines);
+  }
+  await writeDailyDreamingPhaseBlock({
+    workspaceDir: params.workspaceDir,
+    phase: "rem",
+    bodyLines: preview.bodyLines,
+    inlineBodyLines: suppressInlineBody ? [] : preview.bodyLines,
+    nowMs,
+    timezone: params.config.timezone,
+    storage: params.config.storage,
+  });
+  await recordDreamingPhaseSignals({
+    workspaceDir: params.workspaceDir,
+    phase: "rem",
+    keys: preview.candidateKeys,
+    nowMs,
+  });
+  if (params.config.enabled && entries.length > 0 && params.config.storage.mode !== "separate") {
+    params.logger.info(
+      `memory-core: REM dreaming wrote reflections from ${entries.length} recent memory trace(s) [workspace=${params.workspaceDir}].`,
+    );
   }
 }
 

@@ -56,6 +56,10 @@ type Logger = {
   error: (message: string) => void;
 };
 
+export type DreamNarrativeResult = {
+  fallbackUsed: boolean;
+};
+
 // ── Constants ──────────────────────────────────────────────────────────
 
 const NARRATIVE_SYSTEM_PROMPT = [
@@ -144,7 +148,7 @@ async function startNarrativeRunOrFallback(params: {
   nowMs: number;
   timezone?: string;
   logger: Logger;
-}): Promise<string | null> {
+}): Promise<{ runId: string | null; fallbackWritten: boolean }> {
   try {
     const run = await params.subagent.run({
       idempotencyKey: params.sessionKey,
@@ -153,11 +157,12 @@ async function startNarrativeRunOrFallback(params: {
       extraSystemPrompt: NARRATIVE_SYSTEM_PROMPT,
       deliver: false,
     });
-    return run.runId;
+    return { runId: run.runId, fallbackWritten: false };
   } catch (runErr) {
     if (!isRequestScopedSubagentRuntimeError(runErr)) {
       throw runErr;
     }
+    let fallbackWritten = false;
     try {
       await appendNarrativeEntry({
         workspaceDir: params.workspaceDir,
@@ -165,6 +170,7 @@ async function startNarrativeRunOrFallback(params: {
         nowMs: params.nowMs,
         timezone: params.timezone,
       });
+      fallbackWritten = true;
       params.logger.warn(
         `memory-core: narrative generation used fallback for ${params.data.phase} phase because subagent runtime is request-scoped.`,
       );
@@ -173,7 +179,7 @@ async function startNarrativeRunOrFallback(params: {
         `memory-core: narrative fallback failed for ${params.data.phase} phase (${formatFallbackWriteFailure(fallbackErr)})`,
       );
     }
-    return null;
+    return { runId: null, fallbackWritten };
   }
 }
 
@@ -841,11 +847,11 @@ export async function generateAndAppendDreamNarrative(params: {
   nowMs?: number;
   timezone?: string;
   logger: Logger;
-}): Promise<void> {
+}): Promise<DreamNarrativeResult> {
   const nowMs = Number.isFinite(params.nowMs) ? (params.nowMs as number) : Date.now();
 
   if (params.data.snippets.length === 0 && !params.data.promotions?.length) {
-    return;
+    return { fallbackUsed: false };
   }
 
   const sessionKey = buildNarrativeSessionKey({
@@ -858,7 +864,7 @@ export async function generateAndAppendDreamNarrative(params: {
   let waitStatus: string | null = null;
 
   try {
-    runId = await startNarrativeRunOrFallback({
+    const fallback = await startNarrativeRunOrFallback({
       subagent: params.subagent,
       sessionKey,
       message,
@@ -868,8 +874,9 @@ export async function generateAndAppendDreamNarrative(params: {
       timezone: params.timezone,
       logger: params.logger,
     });
+    runId = fallback.runId;
     if (!runId) {
-      return;
+      return { fallbackUsed: fallback.fallbackWritten };
     }
 
     const result = await params.subagent.waitForRun({
@@ -882,7 +889,7 @@ export async function generateAndAppendDreamNarrative(params: {
       params.logger.warn(
         `memory-core: narrative generation ended with status=${result.status} for ${params.data.phase} phase.`,
       );
-      return;
+      return { fallbackUsed: false };
     }
 
     const { messages } = await params.subagent.getSessionMessages({
@@ -895,7 +902,7 @@ export async function generateAndAppendDreamNarrative(params: {
       params.logger.warn(
         `memory-core: narrative generation produced no text for ${params.data.phase} phase.`,
       );
-      return;
+      return { fallbackUsed: false };
     }
 
     await appendNarrativeEntry({
@@ -908,11 +915,13 @@ export async function generateAndAppendDreamNarrative(params: {
     params.logger.info(
       `memory-core: dream diary entry written for ${params.data.phase} phase [workspace=${params.workspaceDir}].`,
     );
+    return { fallbackUsed: false };
   } catch (err) {
     // Narrative generation is best-effort — never fail the parent phase.
     params.logger.warn(
       `memory-core: narrative generation failed for ${params.data.phase} phase: ${formatErrorMessage(err)}`,
     );
+    return { fallbackUsed: false };
   } finally {
     if (params.subagent && runId && waitStatus === "timeout") {
       try {
