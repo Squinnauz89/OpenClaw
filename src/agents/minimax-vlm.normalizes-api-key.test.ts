@@ -86,7 +86,6 @@ describe("isMinimaxVlmModel", () => {
   it.each([
     ["minimax", "MiniMax-VL-01"],
     ["minimax-portal", "MiniMax-VL-01"],
-    ["minimax", "MiniMax-M2.5"],
     ["minimax", "MiniMax-M2.7"],
     ["minimax", "MiniMax-M2.7-highspeed"],
     ["minimax-portal", " MiniMax-M2.7-highspeed "],
@@ -95,7 +94,8 @@ describe("isMinimaxVlmModel", () => {
   });
 
   it.each([
-    ["minimax", "MiniMax-Text-01"],
+    ["minimax", "MiniMax-M2.5"],
+    ["minimax", " MiniMax-Text-01 "],
     ["minimax-portal", "custom-vision"],
     ["openai", "MiniMax-VL-01"],
   ])("rejects unsupported models for %s/%s", async (provider, modelId) => {

@@ -222,18 +222,18 @@ If you omit `capabilities`, the entry is eligible for the list it appears in.
 
 ## Provider support matrix (OpenClaw integrations)
 
-| Capability | Provider integration                                                                   | Notes                                                                                                                                                                                                                                           |
-| ---------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Image      | OpenAI, OpenRouter, Anthropic, Google, MiniMax, Moonshot, Qwen, Z.AI, config providers | Vendor plugins register image support; MiniMax and MiniMax OAuth default to `MiniMax-VL-01`, and also accept explicit multimodal `MiniMax-M2.5` / `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` refs; image-capable config providers auto-register. |
-| Audio      | OpenAI, Groq, Deepgram, Google, Mistral                                                | Provider transcription (Whisper/Deepgram/Gemini/Voxtral).                                                                                                                                                                                       |
-| Video      | Google, Qwen, Moonshot                                                                 | Provider video understanding via vendor plugins; Qwen video understanding uses the Standard DashScope endpoints.                                                                                                                                |
+| Capability | Provider integration                                                                   | Notes                                                                                                                                                                                                                          |
+| ---------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Image      | OpenAI, OpenRouter, Anthropic, Google, MiniMax, Moonshot, Qwen, Z.AI, config providers | Vendor plugins register image support; MiniMax and MiniMax OAuth default to `MiniMax-VL-01`, and also accept explicit multimodal `MiniMax-M2.7` / `MiniMax-M2.7-highspeed` refs; image-capable config providers auto-register. |
+| Audio      | OpenAI, Groq, Deepgram, Google, Mistral                                                | Provider transcription (Whisper/Deepgram/Gemini/Voxtral).                                                                                                                                                                      |
+| Video      | Google, Qwen, Moonshot                                                                 | Provider video understanding via vendor plugins; Qwen video understanding uses the Standard DashScope endpoints.                                                                                                               |
 
 MiniMax note:
 
 - `minimax` and `minimax-portal` image understanding defaults to the plugin-owned
   `MiniMax-VL-01` media provider.
-- Explicit multimodal MiniMax refs (`MiniMax-M2.5`, `MiniMax-M2.7`,
-  `MiniMax-M2.7-highspeed`) also qualify for the MiniMax image-understanding path.
+- Explicit multimodal MiniMax refs (`MiniMax-M2.7`, `MiniMax-M2.7-highspeed`)
+  also qualify for the MiniMax image-understanding path.
 - The bundled MiniMax text catalog still starts text-only; explicit
   `models.providers.minimax` entries materialize image-capable M2.7 chat refs.
 
