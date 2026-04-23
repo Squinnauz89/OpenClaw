@@ -150,6 +150,16 @@ describe("normalizeAgentCommandReplyPayloads", () => {
       },
     ]);
   });
+});
+
+describe("deliverAgentCommandResult", () => {
+  beforeEach(() => {
+    setActivePluginRegistry(slackRegistry);
+  });
+
+  afterEach(() => {
+    setActivePluginRegistry(emptyRegistry);
+  });
 
   it("keeps Slack options text intact for local preview when delivery is disabled", async () => {
     const runtime = {
