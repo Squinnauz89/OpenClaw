@@ -45,6 +45,7 @@ export async function deliverWebReply(params: {
   );
   const textChunks = chunkMarkdownTextWithMode(convertedText, textLimit, chunkMode);
   const mediaList = resolveOutboundMediaUrls(replyResult);
+  const wantsVoiceNote = replyResult.audioAsVoice === true;
 
   const getQuote = () => {
     if (!replyResult.replyToId) {
@@ -118,6 +119,7 @@ export async function deliverWebReply(params: {
   }
 
   const remainingText = [...textChunks];
+  const deferredAudioText: string[] = [];
 
   // Media (with optional caption on first item)
   const leadingCaption = remainingText.shift() || "";
@@ -156,14 +158,20 @@ export async function deliverWebReply(params: {
             msg.sendMedia(
               {
                 audio: media.buffer,
-                ptt: true,
-                mimetype: media.contentType,
-                caption,
+                ...(wantsVoiceNote ? { ptt: true } : {}),
+                mimetype:
+                  wantsVoiceNote &&
+                  (media.contentType === "audio/ogg" || media.contentType === "audio/opus")
+                    ? "audio/ogg; codecs=opus"
+                    : media.contentType,
               },
               quote,
             ),
-          "media:audio",
+          wantsVoiceNote ? "media:voice" : "media:audio",
         );
+        if (caption) {
+          deferredAudioText.push(caption);
+        }
       } else if (media.kind === "video") {
         const quote = getQuote();
         await sendWithRetry(
@@ -233,7 +241,7 @@ export async function deliverWebReply(params: {
   });
 
   // Remaining text chunks after media
-  for (const chunk of remainingText) {
+  for (const chunk of [...deferredAudioText, ...remainingText]) {
     await msg.reply(chunk, getQuote());
   }
 }

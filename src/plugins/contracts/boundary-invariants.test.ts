@@ -102,7 +102,6 @@ const BUNDLED_STARTUP_GATED_HOOK_FORBIDDEN_SNIPPETS = {
     'if (startupConfig.autoCapture && startupConfig.reviewMode !== "off")',
   ],
 } as const satisfies Record<string, readonly string[]>;
-
 type FileFilter = {
   excludeTests?: boolean;
   testOnly?: boolean;
@@ -158,7 +157,7 @@ function readRepoSource(file: string): string {
 }
 
 function isAllowedBundledExtensionImport(specifier: string): boolean {
-  return /(?:^|\/)extensions\/[^/]+\/(?:api|runtime-api)\.js$/u.test(specifier);
+  return /(?:^|\/)extensions\/[^/]+\/(?:api|runtime-api|test-api)\.js$/u.test(specifier);
 }
 
 function collectBundledExtensionImports(source: string): string[] {
