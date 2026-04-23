@@ -13,15 +13,23 @@ import { isJsonObject, type JsonObject, type JsonValue } from "./protocol.js";
 const PERMISSION_DESCRIPTION_MAX_LENGTH = 700;
 const PERMISSION_SAMPLE_LIMIT = 2;
 const PERMISSION_VALUE_MAX_LENGTH = 48;
+const APPROVAL_PREVIEW_SCAN_MAX_LENGTH = 4096;
 const ANSI_OSC_SEQUENCE_RE = new RegExp(
-  String.raw`\u001b\][^\u001b\u0007]*(?:\u0007|\u001b\\)`,
+  String.raw`(?:\u001b]|\u009d)[^\u001b\u009c\u0007]*(?:\u0007|\u001b\\|\u009c)`,
   "g",
 );
 const ANSI_CONTROL_SEQUENCE_RE = new RegExp(
-  String.raw`\u001b(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])`,
+  String.raw`(?:\u001b\[[0-?]*[ -/]*[@-~]|\u009b[0-?]*[ -/]*[@-~]|\u001b[@-Z\\-_])`,
   "g",
 );
-const CONTROL_CHARACTER_RE = new RegExp(String.raw`[\u0000-\u001f\u007f]+`, "g");
+const CONTROL_CHARACTER_RE = new RegExp(String.raw`[\u0000-\u001f\u007f-\u009f]+`, "g");
+const INVISIBLE_FORMATTING_CONTROL_RE = new RegExp(
+  String.raw`[\u061c\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]+`,
+  "g",
+);
+const DANGLING_TERMINAL_SEQUENCE_SUFFIX_RE = new RegExp(
+  String.raw`(?:\u001b\][^\u001b\u009c\u0007]*|\u009d[^\u001b\u009c\u0007]*|\u001b\[[0-?]*[ -/]*|\u009b[0-?]*[ -/]*|\u001b)$`,
+);
 
 export async function handleCodexAppServerApprovalRequest(params: {
   method: string;
@@ -547,9 +555,13 @@ function sanitizeApprovalPreviewText(
   if (!value) {
     return undefined;
   }
-  const sanitized = value
+  const rawPreview = value
+    .slice(0, APPROVAL_PREVIEW_SCAN_MAX_LENGTH)
+    .replace(DANGLING_TERMINAL_SEQUENCE_SUFFIX_RE, "");
+  const sanitized = rawPreview
     .replace(ANSI_OSC_SEQUENCE_RE, "")
     .replace(ANSI_CONTROL_SEQUENCE_RE, "")
+    .replace(INVISIBLE_FORMATTING_CONTROL_RE, "")
     .replace(CONTROL_CHARACTER_RE, " ")
     .replace(/\s+/g, " ")
     .trim();

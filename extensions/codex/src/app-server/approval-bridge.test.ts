@@ -153,6 +153,115 @@ describe("Codex app-server approval bridge", () => {
     );
   });
 
+  it("strips bidi and invisible formatting controls from command previews", async () => {
+    const params = createParams();
+    mockCallGatewayTool
+      .mockResolvedValueOnce({ id: "plugin:approval-1d", status: "accepted" })
+      .mockResolvedValueOnce({ id: "plugin:approval-1d", decision: "allow-once" });
+
+    await handleCodexAppServerApprovalRequest({
+      method: "item/commandExecution/requestApproval",
+      requestParams: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "cmd-4",
+        command: "echo safe\u202e cod.exe\u2066 hidden\u2069 \ufeffdone",
+      },
+      paramsForRun: params,
+      threadId: "thread-1",
+      turnId: "turn-1",
+    });
+
+    const [, , requestPayload] = mockCallGatewayTool.mock.calls[0] ?? [];
+    expect(requestPayload).toEqual(
+      expect.objectContaining({
+        description: "Command: echo safe cod.exe hidden done\nSession: agent:main:session-1",
+      }),
+    );
+    expect(params.onAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stream: "approval",
+        data: expect.objectContaining({
+          command: "echo safe cod.exe hidden done",
+        }),
+      }),
+    );
+  });
+
+  it("strips C1 control sequences from reason previews", async () => {
+    const params = createParams();
+    mockCallGatewayTool.mockResolvedValueOnce({
+      id: "plugin:approval-2c",
+      decision: null,
+    });
+
+    await handleCodexAppServerApprovalRequest({
+      method: "item/fileChange/requestApproval",
+      requestParams: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "patch-3",
+        reason: "needs \u009b31mwrite\u009b0m access",
+      },
+      paramsForRun: params,
+      threadId: "thread-1",
+      turnId: "turn-1",
+    });
+
+    const [, , requestPayload] = mockCallGatewayTool.mock.calls[0] ?? [];
+    expect(requestPayload).toEqual(
+      expect.objectContaining({
+        description: "Reason: needs write access\nSession: agent:main:session-1",
+      }),
+    );
+    expect(params.onAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stream: "approval",
+        data: expect.objectContaining({
+          reason: "needs write access",
+        }),
+      }),
+    );
+  });
+
+  it("caps oversized command previews before sanitization scans", async () => {
+    const params = createParams();
+    mockCallGatewayTool
+      .mockResolvedValueOnce({ id: "plugin:approval-1e", status: "accepted" })
+      .mockResolvedValueOnce({ id: "plugin:approval-1e", decision: "allow-once" });
+    const esc = "\u001b";
+    const oversizedPrefix = `${esc}]8;;https://example.com${esc}\\`.repeat(300);
+
+    await handleCodexAppServerApprovalRequest({
+      method: "item/commandExecution/requestApproval",
+      requestParams: {
+        threadId: "thread-1",
+        turnId: "turn-1",
+        itemId: "cmd-5",
+        command: `${oversizedPrefix}TAIL`,
+      },
+      paramsForRun: params,
+      threadId: "thread-1",
+      turnId: "turn-1",
+    });
+
+    const [, , requestPayload] = mockCallGatewayTool.mock.calls[0] ?? [];
+    expect(requestPayload).toEqual(
+      expect.objectContaining({
+        description:
+          "Request method: item/commandExecution/requestApproval\nSession: agent:main:session-1",
+      }),
+    );
+    expect(params.onAgentEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        stream: "approval",
+        data: expect.not.objectContaining({
+          command: expect.anything(),
+        }),
+      }),
+    );
+  });
+
   it("fails closed when no approval route is available", async () => {
     const params = createParams();
     mockCallGatewayTool.mockResolvedValueOnce({
