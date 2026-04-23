@@ -1014,10 +1014,19 @@ export async function runAgentTurnWithFallback(params: {
           return (async () => {
             let attemptCompactionCount = 0;
             try {
+              const embeddedBootstrapRunKind = params.opts?.isHeartbeat
+                ? "heartbeat"
+                : params.opts?.bootstrapContextRunKind ?? "default";
+              const embeddedTrigger =
+                embeddedBootstrapRunKind === "cron"
+                  ? "cron"
+                  : embeddedBootstrapRunKind === "heartbeat"
+                    ? "heartbeat"
+                    : "user";
               const result = await runEmbeddedPiAgent({
                 ...embeddedContext,
                 allowGatewaySubagentBinding: true,
-                trigger: params.isHeartbeat ? "heartbeat" : "user",
+                trigger: embeddedTrigger,
                 groupId: resolveGroupSessionKey(params.sessionCtx)?.id,
                 groupChannel:
                   normalizeOptionalString(params.sessionCtx.GroupChannel) ??
@@ -1040,7 +1049,7 @@ export async function runAgentTurnWithFallback(params: {
                 })(),
                 suppressToolErrorWarnings: params.opts?.suppressToolErrorWarnings,
                 bootstrapContextMode: params.opts?.bootstrapContextMode,
-                bootstrapContextRunKind: params.opts?.isHeartbeat ? "heartbeat" : "default",
+                bootstrapContextRunKind: embeddedBootstrapRunKind,
                 images: params.opts?.images,
                 imageOrder: params.opts?.imageOrder,
                 abortSignal: params.replyOperation?.abortSignal ?? params.opts?.abortSignal,

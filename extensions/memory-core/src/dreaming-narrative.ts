@@ -18,6 +18,7 @@ import {
 import { resolveGlobalMap } from "openclaw/plugin-sdk/global-singleton";
 import { createAsyncLock } from "openclaw/plugin-sdk/infra-runtime";
 import { resolveStateDir } from "openclaw/plugin-sdk/memory-core-host-runtime-core";
+import { getGatewaySubagentRuntime } from "openclaw/plugin-sdk/runtime";
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -27,6 +28,8 @@ type SubagentSurface = {
     sessionKey: string;
     message: string;
     extraSystemPrompt?: string;
+    bootstrapContextMode?: "full" | "lightweight";
+    bootstrapContextRunKind?: "default" | "heartbeat" | "cron";
     deliver?: boolean;
   }) => Promise<{ runId: string }>;
   waitForRun: (params: {
@@ -144,19 +147,41 @@ async function startNarrativeRunOrFallback(params: {
   nowMs: number;
   timezone?: string;
   logger: Logger;
-}): Promise<string | null> {
-  try {
-    const run = await params.subagent.run({
+}): Promise<{ runId: string; subagent: SubagentSurface } | null> {
+  const startNarrativeRun = async (
+    subagent: SubagentSurface,
+  ): Promise<{ runId: string; subagent: SubagentSurface }> => {
+    const run = await subagent.run({
       idempotencyKey: params.sessionKey,
       sessionKey: params.sessionKey,
       message: params.message,
       extraSystemPrompt: NARRATIVE_SYSTEM_PROMPT,
+      bootstrapContextMode: "lightweight",
+      bootstrapContextRunKind: "cron",
       deliver: false,
     });
-    return run.runId;
+    return { runId: run.runId, subagent };
+  };
+
+  try {
+    return await startNarrativeRun(params.subagent);
   } catch (runErr) {
     if (!isRequestScopedSubagentRuntimeError(runErr)) {
       throw runErr;
+    }
+    const backgroundSubagent = getGatewaySubagentRuntime();
+    if (backgroundSubagent && backgroundSubagent !== params.subagent) {
+      try {
+        const backgroundRun = await startNarrativeRun(backgroundSubagent);
+        params.logger.info(
+          `memory-core: narrative generation switched to background gateway runtime for ${params.data.phase} phase.`,
+        );
+        return backgroundRun;
+      } catch (backgroundErr) {
+        params.logger.warn(
+          `memory-core: background gateway runtime failed for ${params.data.phase} phase: ${formatErrorMessage(backgroundErr)}`,
+        );
+      }
     }
     try {
       await appendNarrativeEntry({
@@ -856,9 +881,10 @@ export async function generateAndAppendDreamNarrative(params: {
   const message = buildNarrativePrompt(params.data);
   let runId: string | null = null;
   let waitStatus: string | null = null;
+  let activeSubagent: SubagentSurface = params.subagent;
 
   try {
-    runId = await startNarrativeRunOrFallback({
+    const run = await startNarrativeRunOrFallback({
       subagent: params.subagent,
       sessionKey,
       message,
@@ -868,11 +894,13 @@ export async function generateAndAppendDreamNarrative(params: {
       timezone: params.timezone,
       logger: params.logger,
     });
-    if (!runId) {
+    if (!run) {
       return;
     }
+    runId = run.runId;
+    activeSubagent = run.subagent;
 
-    const result = await params.subagent.waitForRun({
+    const result = await activeSubagent.waitForRun({
       runId,
       timeoutMs: NARRATIVE_TIMEOUT_MS,
     });
@@ -885,7 +913,7 @@ export async function generateAndAppendDreamNarrative(params: {
       return;
     }
 
-    const { messages } = await params.subagent.getSessionMessages({
+    const { messages } = await activeSubagent.getSessionMessages({
       sessionKey,
       limit: 5,
     });
@@ -914,9 +942,9 @@ export async function generateAndAppendDreamNarrative(params: {
       `memory-core: narrative generation failed for ${params.data.phase} phase: ${formatErrorMessage(err)}`,
     );
   } finally {
-    if (params.subagent && runId && waitStatus === "timeout") {
+    if (runId && waitStatus === "timeout") {
       try {
-        const settle = await params.subagent.waitForRun({
+        const settle = await activeSubagent.waitForRun({
           runId,
           timeoutMs: NARRATIVE_DELETE_SETTLE_TIMEOUT_MS,
         });
@@ -933,9 +961,9 @@ export async function generateAndAppendDreamNarrative(params: {
     }
 
     // Guard against subagent becoming unavailable mid-flight (throws TypeError without this).
-    if (params.subagent) {
+    if (runId) {
       try {
-        await params.subagent.deleteSession({ sessionKey });
+        await activeSubagent.deleteSession({ sessionKey });
       } catch (cleanupErr) {
         params.logger.warn(
           `memory-core: narrative session cleanup failed for ${params.data.phase} phase: ${formatErrorMessage(cleanupErr)}`,
