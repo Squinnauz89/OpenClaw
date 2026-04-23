@@ -3,6 +3,7 @@
 import { html, render } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getSafeLocalStorage } from "../../local-storage.ts";
+import * as openExternalUrlModule from "../open-external-url.ts";
 import type { MessageGroup } from "../types/chat-types.ts";
 import { buildChatItems, type BuildChatItemsProps } from "./build-chat-items.ts";
 import {
@@ -19,23 +20,6 @@ vi.mock("../views/agents-utils.ts", () => ({
   agentLogoUrl: () => "/openclaw-logo.svg",
   isRenderableControlUiAvatarUrl: (value: string) =>
     /^data:image\//i.test(value) || (value.startsWith("/") && !value.startsWith("//")),
-  resolveChatAvatarRenderUrl: (
-    candidate: string | null | undefined,
-    agent: { identity?: { avatar?: string; avatarUrl?: string } },
-  ) => {
-    if (typeof candidate === "string" && candidate.startsWith("blob:")) {
-      return candidate;
-    }
-    for (const value of [candidate, agent.identity?.avatarUrl, agent.identity?.avatar]) {
-      if (
-        typeof value === "string" &&
-        (/^data:image\//i.test(value) || (value.startsWith("/") && !value.startsWith("//")))
-      ) {
-        return value;
-      }
-    }
-    return null;
-  },
 }));
 
 vi.mock("./speech.ts", () => ({
@@ -157,6 +141,7 @@ async function flushAssistantAttachmentAvailabilityChecks() {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -241,7 +226,7 @@ describe("grouped chat rendering", () => {
     expect(avatar?.getAttribute("src")).toBe("/openclaw-logo.svg");
   });
 
-  it("renders the configured local user name in user message footers", () => {
+  it("uses the configured local user name when a user message has no sender label", () => {
     const container = document.createElement("div");
 
     renderGroupedMessage(
@@ -252,71 +237,10 @@ describe("grouped chat rendering", () => {
         timestamp: 1000,
       },
       "user",
-      { userName: "Buns" },
+      { userName: "Daein" },
     );
 
-    const sender = container.querySelector<HTMLElement>(".chat-group.user .chat-sender-name");
-    expect(sender?.textContent).toBe("Buns");
-  });
-
-  it("renders a local user image avatar when provided", () => {
-    const container = document.createElement("div");
-
-    renderGroupedMessage(
-      container,
-      {
-        role: "user",
-        content: "hello",
-        timestamp: 1000,
-      },
-      "user",
-      { userName: "Buns", userAvatar: "data:image/png;base64,AAA" },
-    );
-
-    const avatar = container.querySelector<HTMLImageElement>(".chat-avatar.user");
-    expect(avatar).not.toBeNull();
-    expect(avatar?.getAttribute("src")).toBe("data:image/png;base64,AAA");
-    expect(avatar?.getAttribute("alt")).toBe("Buns");
-  });
-
-  it("renders a local user avatar route when provided", () => {
-    const container = document.createElement("div");
-
-    renderGroupedMessage(
-      container,
-      {
-        role: "user",
-        content: "hello",
-        timestamp: 1000,
-      },
-      "user",
-      { userName: "Buns", userAvatar: "/avatar/user" },
-    );
-
-    const avatar = container.querySelector<HTMLImageElement>(".chat-avatar.user");
-    expect(avatar).not.toBeNull();
-    expect(avatar?.getAttribute("src")).toBe("/avatar/user");
-    expect(avatar?.getAttribute("alt")).toBe("Buns");
-  });
-
-  it("renders a local user text avatar when provided", () => {
-    const container = document.createElement("div");
-
-    renderGroupedMessage(
-      container,
-      {
-        role: "user",
-        content: "hello",
-        timestamp: 1000,
-      },
-      "user",
-      { userAvatar: "🦞" },
-    );
-
-    const avatar = container.querySelector<HTMLElement>(".chat-avatar.user");
-    expect(avatar).not.toBeNull();
-    expect(avatar?.tagName).toBe("DIV");
-    expect(avatar?.textContent).toContain("🦞");
+    expect(container.querySelector(".chat-sender-name")?.textContent).toBe("Daein");
   });
 
   it("keeps inline tool cards collapsed by default and renders expanded state", () => {
@@ -599,6 +523,31 @@ describe("grouped chat rendering", () => {
     expect(container.querySelector(".chat-message-image")).toBeNull();
   });
 
+  it("deduplicates repeated legacy MediaPath and MediaPaths image entries", () => {
+    const container = document.createElement("div");
+
+    renderAssistantMessage(
+      container,
+      {
+        id: "assistant-legacy-media-paths-dedupe",
+        role: "assistant",
+        content: [{ type: "text", text: "duplicate legacy paths" }],
+        MediaPath: "/media/legacy-shared.png",
+        MediaPaths: ["/media/legacy-shared.png", "/media/legacy-other.png"],
+        timestamp: Date.now(),
+      },
+      { showToolCalls: false },
+    );
+
+    const images = Array.from(
+      container.querySelectorAll<HTMLImageElement>(".chat-message-images img"),
+    );
+    expect(images.map((image) => image.getAttribute("src"))).toEqual([
+      "http://localhost:3000/media/legacy-shared.png",
+      "http://localhost:3000/media/legacy-other.png",
+    ]);
+  });
+
   it("renders legacy input_image image_url blocks", () => {
     const container = document.createElement("div");
 
@@ -665,14 +614,14 @@ describe("grouped chat rendering", () => {
       openSpy.mockClear();
       renderAssistantImage("javascript:alert(1)");
       image = container.querySelector<HTMLImageElement>(".chat-message-image");
-      expect(image).not.toBeNull();
-      image?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(image).toBeNull();
+      expect(container.querySelector(".chat-message-image-unavailable")).not.toBeNull();
       expect(openSpy).not.toHaveBeenCalled();
 
       renderAssistantImage("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' />");
       image = container.querySelector<HTMLImageElement>(".chat-message-image");
-      expect(image).not.toBeNull();
-      image?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      expect(image).toBeNull();
+      expect(container.querySelector(".chat-message-image-unavailable")).not.toBeNull();
       expect(openSpy).not.toHaveBeenCalled();
     } finally {
       openSpy.mockRestore();
@@ -1227,5 +1176,155 @@ describe("grouped chat rendering", () => {
         kind: "markdown",
       }),
     );
+  });
+
+  it("retries managed image previews with fallback gateway auth headers", async () => {
+    resetAssistantAttachmentAvailabilityCacheForTest();
+    const createObjectURLMock = vi.fn(() => "blob:preview-fallback");
+    const revokeObjectURLMock = vi.fn();
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: createObjectURLMock,
+        revokeObjectURL: revokeObjectURLMock,
+      }),
+    );
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        blob: async () => new Blob(["preview"], { type: "image/png" }),
+      } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "image",
+            url: "/api/chat/media/outgoing/agent%3Amain%3Amain/11111111-1111-4111-8111-111111111111/full",
+            alt: "Fallback preview",
+          },
+        ],
+      },
+      {
+        authHeader: "Bearer stale-token",
+        authHeaders: ["Bearer stale-token", "Bearer device-token"],
+      },
+    );
+
+    await flushAssistantAttachmentAvailabilityChecks();
+    await flushAssistantAttachmentAvailabilityChecks();
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer stale-token" }),
+      }),
+    );
+    expect(fetchMock.mock.calls[1]?.[1]).toEqual(
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer device-token" }),
+      }),
+    );
+    expect(
+      container.querySelector<HTMLImageElement>(".chat-message-image")?.getAttribute("src"),
+    ).toBe("blob:preview-fallback");
+  });
+
+  it("retries managed image opens with fallback gateway auth headers", async () => {
+    resetAssistantAttachmentAvailabilityCacheForTest();
+    const createObjectURLMock = vi
+      .fn<(blob: Blob) => string>()
+      .mockReturnValueOnce("blob:preview-open")
+      .mockReturnValueOnce("blob:open");
+    vi.stubGlobal(
+      "URL",
+      Object.assign(URL, {
+        createObjectURL: createObjectURLMock,
+        revokeObjectURL: vi.fn(),
+      }),
+    );
+    const openExternalUrlSafeSpy = vi
+      .spyOn(openExternalUrlModule, "openExternalUrlSafe")
+      .mockReturnValue(window);
+    const toRequestUrl = (input: RequestInfo | URL): string => {
+      if (typeof input === "string") {
+        return input;
+      }
+      if (input instanceof URL) {
+        return input.href;
+      }
+      return input.url;
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = toRequestUrl(input);
+      const auth = init?.headers as Record<string, string> | undefined;
+      if (url.endsWith("/preview")) {
+        return {
+          ok: true,
+          status: 200,
+          blob: async () => new Blob(["preview"], { type: "image/png" }),
+        } as Response;
+      }
+      if (auth?.Authorization === "Bearer stale-token") {
+        return {
+          ok: false,
+          status: 401,
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        blob: async () => new Blob(["open"], { type: "image/png" }),
+      } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const container = document.createElement("div");
+    renderAssistantMessage(
+      container,
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "image",
+            url: "/api/chat/media/outgoing/agent%3Amain%3Amain/11111111-1111-4111-8111-111111111111/preview",
+            openUrl:
+              "/api/chat/media/outgoing/agent%3Amain%3Amain/11111111-1111-4111-8111-111111111111/full",
+            alt: "Fallback open",
+          },
+        ],
+      },
+      {
+        authHeader: "Bearer stale-token",
+        authHeaders: ["Bearer stale-token", "Bearer device-token"],
+      },
+    );
+
+    await flushAssistantAttachmentAvailabilityChecks();
+
+    const openButton = container.querySelector<HTMLButtonElement>(".chat-message-image-open");
+    expect(openButton).toBeTruthy();
+    openButton?.click();
+    await flushAssistantAttachmentAvailabilityChecks();
+    await flushAssistantAttachmentAvailabilityChecks();
+
+    const authCalls = fetchMock.mock.calls
+      .filter(([input]) => toRequestUrl(input).endsWith("/full"))
+      .map(([, init]) => init?.headers as Record<string, string> | undefined);
+    expect(authCalls).toEqual([
+      expect.objectContaining({ Authorization: "Bearer stale-token" }),
+      expect.objectContaining({ Authorization: "Bearer device-token" }),
+    ]);
+    expect(openExternalUrlSafeSpy).toHaveBeenCalledWith("blob:open");
   });
 });

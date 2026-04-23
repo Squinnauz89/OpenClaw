@@ -38,11 +38,6 @@ export async function loadControlUiBootstrapConfig(state: ControlUiBootstrapStat
     const resolvedUrl = new URL(url, window.location.origin);
     const sameOrigin = resolvedUrl.origin === window.location.origin;
     const authCandidates = sameOrigin ? resolveControlUiAuthCandidates(state) : [];
-    // If credentials are available, try them in priority order; on 401/403
-    // retry with the next candidate — recovers from a stale `settings.token`
-    // when the live session is authenticated via `password` (or vice versa).
-    // If no credentials are available, fall through with no Authorization
-    // header so bootstrap still works on auth-disabled deployments.
     const attempts: string[] = authCandidates.length > 0 ? authCandidates : [""];
     let res: Response | null = null;
     for (const candidate of attempts) {

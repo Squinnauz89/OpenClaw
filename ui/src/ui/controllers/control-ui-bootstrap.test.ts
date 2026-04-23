@@ -30,13 +30,16 @@ describe("loadControlUiBootstrapConfig", () => {
       embedSandboxMode: "scripts" as const,
       allowExternalEmbedUrls: false,
       serverVersion: null,
+      settings: null,
+      password: null,
+      hello: null,
     };
 
     await loadControlUiBootstrapConfig(state);
 
     expect(fetchMock).toHaveBeenCalledWith(
       `/openclaw${CONTROL_UI_BOOTSTRAP_CONFIG_PATH}`,
-      expect.objectContaining({ method: "GET" }),
+      expect.objectContaining({ method: "GET", headers: { Accept: "application/json" } }),
     );
     expect(state.assistantName).toBe("Ops");
     expect(state.assistantAvatar).toBe("O");
@@ -62,13 +65,16 @@ describe("loadControlUiBootstrapConfig", () => {
       embedSandboxMode: "scripts" as const,
       allowExternalEmbedUrls: false,
       serverVersion: null,
+      settings: null,
+      password: null,
+      hello: null,
     };
 
     await loadControlUiBootstrapConfig(state);
 
     expect(fetchMock).toHaveBeenCalledWith(
       CONTROL_UI_BOOTSTRAP_CONFIG_PATH,
-      expect.objectContaining({ method: "GET" }),
+      expect.objectContaining({ method: "GET", headers: { Accept: "application/json" } }),
     );
     expect(state.assistantName).toBe("Assistant");
     expect(state.embedSandboxMode).toBe("scripts");
@@ -90,13 +96,16 @@ describe("loadControlUiBootstrapConfig", () => {
       embedSandboxMode: "scripts" as const,
       allowExternalEmbedUrls: false,
       serverVersion: null,
+      settings: null,
+      password: null,
+      hello: null,
     };
 
     await loadControlUiBootstrapConfig(state);
 
     expect(fetchMock).toHaveBeenCalledWith(
       `/openclaw${CONTROL_UI_BOOTSTRAP_CONFIG_PATH}`,
-      expect.objectContaining({ method: "GET" }),
+      expect.objectContaining({ method: "GET", headers: { Accept: "application/json" } }),
     );
 
     vi.unstubAllGlobals();
@@ -116,6 +125,8 @@ describe("loadControlUiBootstrapConfig", () => {
       allowExternalEmbedUrls: false,
       serverVersion: null,
       settings: { token: "session-token" },
+      password: null,
+      hello: null,
     };
 
     await loadControlUiBootstrapConfig(state);
@@ -124,10 +135,10 @@ describe("loadControlUiBootstrapConfig", () => {
       `/openclaw${CONTROL_UI_BOOTSTRAP_CONFIG_PATH}`,
       expect.objectContaining({
         method: "GET",
-        headers: expect.objectContaining({
+        headers: {
           Accept: "application/json",
           Authorization: "Bearer session-token",
-        }),
+        },
       }),
     );
 
@@ -164,6 +175,7 @@ describe("loadControlUiBootstrapConfig", () => {
       serverVersion: null,
       settings: { token: "stale-token" },
       password: "fresh-password",
+      hello: null,
     };
 
     await loadControlUiBootstrapConfig(state);
@@ -198,6 +210,7 @@ describe("loadControlUiBootstrapConfig", () => {
       serverVersion: null,
       settings: { token: "a" },
       password: "b",
+      hello: null,
     };
 
     await loadControlUiBootstrapConfig(state);
@@ -222,6 +235,8 @@ describe("loadControlUiBootstrapConfig", () => {
       allowExternalEmbedUrls: false,
       serverVersion: null,
       settings: { token: "session-token" },
+      password: null,
+      hello: null,
     };
 
     await loadControlUiBootstrapConfig(state);
