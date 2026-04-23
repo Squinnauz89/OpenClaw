@@ -58,6 +58,16 @@ export async function requestPluginApproval(params: {
   ) as Promise<ApprovalRequestResult | undefined>;
 }
 
+export function approvalRequestExplicitlyUnavailable(
+  result: ApprovalRequestResult | undefined,
+): boolean {
+  return (
+    result !== undefined &&
+    Object.prototype.hasOwnProperty.call(result, "decision") &&
+    result.decision === null
+  );
+}
+
 export async function waitForPluginApprovalDecision(params: {
   approvalId: string;
   signal?: AbortSignal;
